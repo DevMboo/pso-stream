@@ -162,6 +162,9 @@ export class StreamStatsDto {
   @Optional() @Nullable() @BooleanField()
   hardware?: boolean | null;
 
+  @Optional() @Nullable() @BooleanField()
+  gpuH264?: boolean | null;
+
   @Optional() @OneOf("none", "cpu", "bandwidth", "other")
   limitation?: string;
 

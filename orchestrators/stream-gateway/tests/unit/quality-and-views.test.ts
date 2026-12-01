@@ -9,14 +9,15 @@ import { commandDefinitions, toMessageOptions } from "../../src/modules/discord/
 
 const EMOJI = /\p{Extended_Pictographic}/u;
 
-test("quality profiles match the specification (targets, not guarantees)", () => {
+// bitrates raised after field measurements: games at 1080p60 with software VP8 hit the former 6 Mbit/s cap and dropped to 720p
+test("quality profiles (targets, not guarantees)", () => {
   assert.deepEqual(QUALITY_PROFILES.map((p) => [p.id, p.height, p.fps, p.videoBitrate]), [
-    ["480p30", 480, 30, 1_000_000], ["720p30", 720, 30, 2_000_000], ["720p60", 720, 60, 3_500_000],
-    ["1080p30", 1080, 30, 4_000_000], ["1080p60", 1080, 60, 6_000_000], ["1440p60", 1440, 60, 10_000_000],
+    ["480p30", 480, 30, 1_000_000], ["720p30", 720, 30, 2_500_000], ["720p60", 720, 60, 5_000_000],
+    ["1080p30", 1080, 30, 5_000_000], ["1080p60", 1080, 60, 10_000_000], ["1440p60", 1440, 60, 16_000_000],
   ]);
   assert.equal(profileOf("720p30").label, "Padrão");
-  assert.equal(estimateUploadBps("720p30", 5, false), 10_000_000, "P2P upload grows with each viewer");
-  assert.equal(estimateUploadBps("720p30", 2, true), 2 * 2_128_000);
+  assert.equal(estimateUploadBps("720p30", 5, false), 12_500_000, "P2P upload grows with each viewer");
+  assert.equal(estimateUploadBps("720p30", 2, true), 2 * 2_628_000);
 });
 
 test("the FEI's copy of the quality profiles is identical to the server's", () => {

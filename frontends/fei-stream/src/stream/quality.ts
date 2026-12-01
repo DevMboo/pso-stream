@@ -17,11 +17,11 @@ export interface QualityProfile {
 
 export const QUALITY_PROFILES: readonly QualityProfile[] = Object.freeze([
   { id: "480p30", label: "Econômico", width: 854, height: 480, fps: 30, videoBitrate: 1_000_000 },
-  { id: "720p30", label: "Padrão", width: 1280, height: 720, fps: 30, videoBitrate: 2_000_000 },
-  { id: "720p60", label: "Fluido", width: 1280, height: 720, fps: 60, videoBitrate: 3_500_000 },
-  { id: "1080p30", label: "Alta definição", width: 1920, height: 1080, fps: 30, videoBitrate: 4_000_000 },
-  { id: "1080p60", label: "Alta definição fluida", width: 1920, height: 1080, fps: 60, videoBitrate: 6_000_000 },
-  { id: "1440p60", label: "Ultra", width: 2560, height: 1440, fps: 60, videoBitrate: 10_000_000 },
+  { id: "720p30", label: "Padrão", width: 1280, height: 720, fps: 30, videoBitrate: 2_500_000 },
+  { id: "720p60", label: "Fluido", width: 1280, height: 720, fps: 60, videoBitrate: 5_000_000 },
+  { id: "1080p30", label: "Alta definição", width: 1920, height: 1080, fps: 30, videoBitrate: 5_000_000 },
+  { id: "1080p60", label: "Alta definição fluida", width: 1920, height: 1080, fps: 60, videoBitrate: 10_000_000 },
+  { id: "1440p60", label: "Ultra", width: 2560, height: 1440, fps: 60, videoBitrate: 16_000_000 },
 ]);
 
 export const isQualityProfileId = (v: unknown): v is QualityProfileId => typeof v === "string" && (QUALITY_PROFILE_IDS as readonly string[]).includes(v);

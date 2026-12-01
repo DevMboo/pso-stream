@@ -35,6 +35,8 @@ export interface BroadcastStats {
   /** encoder implementation when the browser tells it, and whether it is hardware (power efficient) */
   encoder: string | null;
   hardware: boolean | null;
+  /** does the browser report a hardware (power-efficient) H.264 encoder for this profile? null: not checked yet */
+  gpuH264: boolean | null;
 }
 
 const MAX_RESTARTS = 4;
@@ -66,6 +68,7 @@ export class Broadcaster {
   #profile: QualityProfileId;
   #priority: Priority = "fluid";
   #hwH264: Promise<boolean> | undefined;
+  #gpuH264: boolean | null = null;
   #statsTimer: number | undefined;
   #lastBytes = new Map<string, { bytes: number; at: number }>();
 
@@ -205,7 +208,8 @@ export class Broadcaster {
     if (!tx || typeof tx.setCodecPreferences !== "function") return;
     const prof = profileOf(this.#profile);
     this.#hwH264 ??= hardwareH264(prof.width, prof.height, prof.fps, prof.videoBitrate);
-    if (!(await this.#hwH264)) return;
+    this.#gpuH264 = await this.#hwH264;
+    if (!this.#gpuH264) return;
     const codecs = RTCRtpSender.getCapabilities("video")?.codecs ?? [];
     const h264 = codecs.filter((c) => c.mimeType.toLowerCase() === "video/h264");
     if (h264.length === 0) return;
@@ -270,7 +274,7 @@ export class Broadcaster {
       if (last && now > last.at) sentBps += ((bytes - last.bytes) * 8 * 1000) / (now - last.at);
       this.#lastBytes.set(peerId, { bytes, at: now });
     }
-    this.onStats({ sentBps: Math.max(0, Math.round(sentBps)), width, height, fps, limitation, captureFps, codec, encoder, hardware });
+    this.onStats({ sentBps: Math.max(0, Math.round(sentBps)), width, height, fps, limitation, captureFps, codec, encoder, hardware, gpuH264: this.#gpuH264 });
     this.#emit();
   }
 

@@ -24,7 +24,7 @@ test("constraints follow the selected profile; the microphone is never requested
   assert.equal(c.audio.echoCancellation, false, "source audio, unprocessed");
   assert.equal((displayConstraints("720p30", false) as any).audio, false);
   assert.equal(QUALITY_PROFILES.length, 6);
-  assert.equal(estimateUploadBps("720p30", 3, false), 6_000_000);
+  assert.equal(estimateUploadBps("720p30", 3, false), 7_500_000);
 });
 
 test("capture errors are classified: denied, unavailable, unsupported, insecure", async () => {

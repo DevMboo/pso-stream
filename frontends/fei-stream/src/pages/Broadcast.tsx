@@ -222,7 +222,7 @@ export default function Broadcast() {
       e.signaling.post("stream.stats", {
         role: "broadcaster", profile: profileRef.current, priority: priorityRef.current, surface: mediaInfoOf(s).surface,
         captureFps: round1(st.captureFps), requestedFps: round1(set.frameRate ?? 0), fps: round1(st.fps), width: st.width, height: st.height,
-        bitrateKbps: Math.round(st.sentBps / 1000), codec: (st.codec ?? "").replace(/[^A-Za-z0-9]/g, "").slice(0, 16), encoder: (st.encoder ?? "").replace(/[^A-Za-z0-9 ._()/,:+-]/g, "").slice(0, 64), hardware: st.hardware, limitation: ["cpu", "bandwidth", "other"].includes(st.limitation ?? "") ? st.limitation : "none",
+        bitrateKbps: Math.round(st.sentBps / 1000), codec: (st.codec ?? "").replace(/[^A-Za-z0-9]/g, "").slice(0, 16), encoder: (st.encoder ?? "").replace(/[^A-Za-z0-9 ._()/,:+-]/g, "").slice(0, 64), hardware: st.hardware, gpuH264: st.gpuH264, limitation: ["cpu", "bandwidth", "other"].includes(st.limitation ?? "") ? st.limitation : "none",
       });
     }, 15_000);
     return () => clearInterval(timer);
