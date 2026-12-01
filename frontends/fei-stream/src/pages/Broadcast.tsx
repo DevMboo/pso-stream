@@ -402,8 +402,16 @@ export default function Broadcast() {
           <Stat icon={FiUsers} label="Espectadores" value={`${viewers.length} de ${maxViewers}${viewers.length ? ` (${connected} conectados)` : ""}`} />
           <Stat icon={FiUploadCloud} label="Upload estimado" value={`≈ ${formatBitrate(estimate)}${viewers.length > 1 ? ` para ${viewers.length}` : viewers.length === 1 ? " para 1" : " por espectador"}`} />
           <Stat icon={FiActivity} label="Enviando agora" value={stats && capturing ? `${formatBitrate(stats.sentBps)}${stats.width ? ` · ${stats.width}x${stats.height} ${Math.round(stats.fps)} FPS` : ""}` : "—"} />
+          <Stat icon={FiMonitor} label="Captura e codificador" value={stats && capturing && (stats.captureFps || stats.codec) ? `${stats.captureFps ? `captura ${Math.round(stats.captureFps)} FPS` : ""}${stats.codec ? ` · ${stats.codec}` : ""}${stats.hardware === true ? " (GPU)" : stats.hardware === false ? " (processador)" : ""}` : "—"} />
           <Stat icon={FiWifi} label="Conexão" value={realtime === "connected" ? "Servidor conectado" : realtime === "reconnecting" ? "Reconectando ao servidor…" : "Conectando…"} />
         </div>
+        {stats && capturing && stats.captureFps > 0 && stats.captureFps < profileOf(profile).fps * 0.6 && !stats.limitation ? (
+          <p className="rounded-pso bg-warn/10 p-2 text-xs text-warn">
+            A captura está entregando só {Math.round(stats.captureFps)} FPS: o gargalo está antes da transmissão. Em jogos, use o modo
+            janela sem bordas (não tela cheia exclusiva), deixe a aceleração de hardware do navegador ligada e, se possível, limite o FPS do jogo
+            para sobrar GPU. Tela parada também reduz a captura, e isso é normal.
+          </p>
+        ) : null}
         {stats?.limitation ? (
           <p className="rounded-pso bg-warn/10 p-2 text-xs text-warn">
             {stats.limitation === "cpu"

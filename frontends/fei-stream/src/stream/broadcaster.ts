@@ -28,9 +28,31 @@ export interface BroadcastStats {
   fps: number;
   /** encoder-limited by CPU or bandwidth, as the browser reports it */
   limitation: string | null;
+  /** frames per second the capture really delivers (before encoding); 0 when unknown */
+  captureFps: number;
+  /** video codec in use (e.g. "H264", "VP8") */
+  codec: string | null;
+  /** encoder implementation when the browser tells it, and whether it is hardware (power efficient) */
+  encoder: string | null;
+  hardware: boolean | null;
 }
 
 const MAX_RESTARTS = 4;
+
+/**
+ * Is there a hardware (power-efficient) H.264 encoder for this size and frame rate? On Windows this is the GPU's encoder (NVENC, AMF,
+ * Quick Sync) through Media Foundation: it frees the CPU, which matters when the broadcaster is also running a game.
+ */
+async function hardwareH264(width: number, height: number, fps: number, bitrate: number): Promise<boolean> {
+  const mc = (navigator as Navigator & { mediaCapabilities?: MediaCapabilities }).mediaCapabilities;
+  if (!mc?.encodingInfo || typeof RTCRtpSender.getCapabilities !== "function") return false;
+  try {
+    const r = await mc.encodingInfo({ type: "webrtc", video: { contentType: "video/H264", width, height, framerate: fps, bitrate } } as unknown as MediaEncodingConfiguration);
+    return r.supported && r.powerEfficient;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * The broadcaster side of the P2P mesh: one RTCPeerConnection per viewer, all fed by the same captured tracks (no re-encoding in
@@ -43,6 +65,7 @@ export class Broadcaster {
   #stream: MediaStream | null = null;
   #profile: QualityProfileId;
   #priority: Priority = "fluid";
+  #hwH264: Promise<boolean> | undefined;
   #statsTimer: number | undefined;
   #lastBytes = new Map<string, { bytes: number; at: number }>();
 
@@ -76,6 +99,7 @@ export class Broadcaster {
       for (const sender of p.pc.getSenders()) {
         if (sender.track && !stream.getTracks().includes(sender.track)) await sender.replaceTrack(null);
       }
+      if (renegotiate) await this.#preferCodecs(p.pc);
       await this.#applyEncoding(p.pc);
       if (renegotiate) await this.#offer(peerId, false);
     }
@@ -117,6 +141,7 @@ export class Broadcaster {
       }
       this.#emit();
     };
+    await this.#preferCodecs(pc);
     await this.#applyEncoding(pc);
     await this.#offer(view.peerId, false);
     this.#emit();
@@ -170,6 +195,22 @@ export class Broadcaster {
     }
   }
 
+  /**
+   * Puts H.264 first when the GPU can encode it (hardware), keeping every other codec after it so a viewer without H.264 still
+   * negotiates VP8/VP9. Without a hardware encoder the browser's default order is kept. Applies to connections created from now on.
+   */
+  async #preferCodecs(pc: RTCPeerConnection): Promise<void> {
+    const tx = pc.getTransceivers().find((t) => t.sender.track?.kind === "video" && t.currentDirection !== "stopped");
+    if (!tx || typeof tx.setCodecPreferences !== "function") return;
+    const prof = profileOf(this.#profile);
+    this.#hwH264 ??= hardwareH264(prof.width, prof.height, prof.fps, prof.videoBitrate);
+    if (!(await this.#hwH264)) return;
+    const codecs = RTCRtpSender.getCapabilities("video")?.codecs ?? [];
+    const h264 = codecs.filter((c) => c.mimeType.toLowerCase() === "video/h264");
+    if (h264.length === 0) return;
+    try { tx.setCodecPreferences([...h264, ...codecs.filter((c) => c.mimeType.toLowerCase() !== "video/h264")]); } catch { /* keep the default order */ }
+  }
+
   async #applyEncoding(pc: RTCPeerConnection): Promise<void> {
     const prof = profileOf(this.#profile);
     for (const sender of pc.getSenders()) {
@@ -196,8 +237,9 @@ export class Broadcaster {
   }
 
   async #collect(): Promise<void> {
-    let sentBps = 0, width = 0, height = 0, fps = 0;
+    let sentBps = 0, width = 0, height = 0, fps = 0, captureFps = 0;
     let limitation: string | null = null;
+    let codec: string | null = null, encoder: string | null = null, hardware: boolean | null = null;
     const now = performance.now();
     for (const [peerId, p] of this.#peers) {
       if (p.pc.connectionState !== "connected") continue;
@@ -210,7 +252,11 @@ export class Broadcaster {
           bytes += s.bytesSent ?? 0;
           width = s.frameWidth ?? width; height = s.frameHeight ?? height; fps = s.framesPerSecond ?? fps;
           if (s.qualityLimitationReason && s.qualityLimitationReason !== "none") limitation = s.qualityLimitationReason;
+          if (s.encoderImplementation) encoder = s.encoderImplementation;
+          if (typeof s.powerEfficientEncoder === "boolean") hardware = s.powerEfficientEncoder;
+          if (s.codecId) { const c: any = report.get(s.codecId); if (c?.mimeType) codec = String(c.mimeType).replace(/^video\//i, ""); } // eslint-disable-line @typescript-eslint/no-explicit-any
         }
+        if (s.type === "media-source" && s.kind === "video" && typeof s.framesPerSecond === "number") captureFps = s.framesPerSecond;
         if (s.type === "transport" && s.selectedCandidatePairId) pairId = s.selectedCandidatePairId;
       });
       if (pairId) {
@@ -223,7 +269,7 @@ export class Broadcaster {
       if (last && now > last.at) sentBps += ((bytes - last.bytes) * 8 * 1000) / (now - last.at);
       this.#lastBytes.set(peerId, { bytes, at: now });
     }
-    this.onStats({ sentBps: Math.max(0, Math.round(sentBps)), width, height, fps, limitation });
+    this.onStats({ sentBps: Math.max(0, Math.round(sentBps)), width, height, fps, limitation, captureFps, codec, encoder, hardware });
     this.#emit();
   }
 
