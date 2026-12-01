@@ -30,7 +30,7 @@ export default function Login() {
     <div className="grid min-h-screen place-items-center p-4">
       <div className="card w-full max-w-md p-8">
         <div className="flex items-center gap-3">
-          <img src="/favicon.svg" alt="" width={40} height={40} className="h-10 w-10" />
+          <img src="/icon-192.png" alt="" width={56} height={56} className="h-14 w-14 rounded-full" />
           <div>
             <h1 className="text-xl font-semibold">PSO Stream</h1>
             <p className="text-sm text-muted">Compartilhamento de tela para o nosso servidor</p>

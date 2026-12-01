@@ -9,7 +9,7 @@ import { Notifications } from "../components/Notifications";
 function Brand() {
   return (
     <Link to="/" className="flex items-center gap-2 rounded-pso font-semibold" aria-label="PSO Stream, início">
-      <img src="/favicon.svg" alt="" width={28} height={28} className="h-7 w-7" />
+      <img src="/icon-192.png" alt="" width={32} height={32} className="h-8 w-8 rounded-full" />
       <span>PSO Stream</span>
     </Link>
   );

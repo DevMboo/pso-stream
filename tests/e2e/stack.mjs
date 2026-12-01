@@ -92,7 +92,7 @@ export class FakeBot {
   }
 }
 
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".json": "application/json", ".png": "image/png" };
 
 export async function startStack(env = {}) {
   if (!existsSync(join(feiDist, "index.html"))) throw new Error("production FEI build missing: run `npm run fei:extract` in tests/e2e");
