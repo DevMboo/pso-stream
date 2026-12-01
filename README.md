@@ -1,5 +1,15 @@
 # PSO Stream
 
+[![License: MIT](https://img.shields.io/github/license/DevMboo/pso-stream)](LICENSE)
+[![PSO Web](https://img.shields.io/badge/PSO%20Web-0.3.0--rc.1-1d4ed8)](https://devmboo.github.io/pso-web-docs/)
+[![Node.js](https://img.shields.io/badge/node-%3E%3D24-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.9-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![React](https://img.shields.io/badge/React-18.3-61DAFB?logo=react&logoColor=black)](https://react.dev/)
+[![discord.js](https://img.shields.io/badge/discord.js-14.28.1-5865F2?logo=discord&logoColor=white)](https://discord.js.org/)
+[![WebRTC](https://img.shields.io/badge/WebRTC-P2P-333333?logo=webrtc&logoColor=white)](https://webrtc.org/)
+[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
+[![Last commit](https://img.shields.io/github/last-commit/DevMboo/pso-stream)](https://github.com/DevMboo/pso-stream/commits/main)
+
 Compartilhamento de tela, janela ou aba em tempo real para **um servidor Discord pessoal**, enquanto todos continuam conversando pelo
 canal de voz do Discord. O compartilhamento acontece numa página web própria (não é o Go Live do Discord): o bot anuncia a
 transmissão, cada membro entra com a própria conta Discord e assiste no navegador.
