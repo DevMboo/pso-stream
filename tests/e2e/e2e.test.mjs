@@ -195,6 +195,35 @@ test("a late viewer joins; both receive; the broadcaster sees two viewers", asyn
   assert.equal(pcs, 2, "one peer connection per viewer");
 });
 
+test("home page: a small preview of the live stream (an image, never video); a closed voice channel hides stream and preview", async () => {
+  stack.user(5);
+  const H = await newUserPage("100000000000000005", "H");
+  await signIn(H, "/");
+  await H.waitForFunction(() => { const i = document.querySelector("li img"); return i && i.src.startsWith("data:image/jpeg;base64,") && i.naturalWidth > 0; }, { timeout: 30000 });
+  const thumb = await H.evaluate(() => {
+    const i = document.querySelector("li img");
+    const c = document.createElement("canvas"); c.width = 16; c.height = 9;
+    const x = c.getContext("2d"); x.drawImage(i, 0, 0, 16, 9);
+    return { w: i.naturalWidth, h: i.naturalHeight, bytes: Math.round((i.src.length - 23) * 0.75), pixel: [...x.getImageData(1, 1, 1, 1).data], videos: document.querySelectorAll("video").length };
+  });
+  assert.ok(thumb.w <= 320 && thumb.w > 0, "preview is at most 320 px wide");
+  assert.ok(isRed(thumb.pixel), "the preview shows the shared screen");
+  assert.equal(thumb.videos, 0, "no video element on the home page");
+  assert.equal(await H.evaluate(() => window.__e2e?.pcs.length ?? 0), 0, "the home page opened no peer connection");
+  note("home preview", thumb);
+  await H.screenshot({ path: new URL("home-preview.png", ART).pathname.replace(/^\/([A-Za-z]:)/, "$1") });
+  // the voice channel becomes closed to member 5: the stream disappears from the home page and its link says "not found"
+  stack.bot.privateChannels.set("900000000000000001", new Set(["100000000000000001", "100000000000000002", "100000000000000003"]));
+  stack.user(5, { channelId: "900000000000000099", channelName: "Outro" });
+  await H.reload({ waitUntil: "networkidle0" });
+  await H.waitForFunction(() => document.body.innerText.includes("Ninguém está compartilhando"), { timeout: 15000 });
+  await H.goto(`${stack.publicUrl}/watch/${streamId}`, { waitUntil: "networkidle0" });
+  await H.waitForFunction(() => document.body.innerText.includes("Transmissão não encontrada"), { timeout: 10000 });
+  stack.bot.privateChannels.delete("900000000000000001");
+  note("closed voice channel", { hiddenFromHome: true, watchLink: "not found" });
+  await H.browserContext().close();
+});
+
 test("resource usage while broadcasting to two viewers", async () => {
   const sample = async () => Promise.all(["A", "B", "C"].map(async (k) => { const m = await pages[k].metrics(); return { k, task: m.TaskDuration, heap: m.JSHeapUsedSize }; }));
   const t0 = await sample();

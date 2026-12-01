@@ -3,9 +3,11 @@ import { appConfig } from "../../../.app/configs/app.config";
 import { profileOf } from "../../../shared/quality";
 import { canBroadcast, canWatch, computeGrants, isAdmin } from "../../../shared/security/grants";
 import { StreamError } from "../../sessions/domain/stream-registry";
+import type { StreamSession } from "../../sessions/domain/stream-session";
 import { isWatchable } from "../../sessions/domain/stream-state";
 import { StreamsService } from "../../sessions/services/streams.service";
 import type { CommandInvocation, MessageView } from "../driver/bot-driver";
+import { DiscordService } from "./discord.service";
 import { broadcastUrl, COLORS, HELP_TEXT, plain, qualityText, ts, watchUrl } from "../views/stream-views";
 
 const STATE_TEXT: Record<string, string> = {
@@ -24,7 +26,7 @@ const info = (title: string, description: string, color: number = COLORS.primary
 /** The slash commands. Every answer is private (ephemeral); nobody ever types an ID. */
 @Injectable()
 export class CommandsService {
-  constructor(private readonly streams: StreamsService) {}
+  constructor(private readonly streams: StreamsService, private readonly discord: DiscordService) {}
 
   async handle(i: CommandInvocation): Promise<void> {
     const cfg = appConfig();
@@ -65,6 +67,7 @@ export class CommandsService {
         guildId: i.guildId!,
         voiceChannelId: i.voice.channelId,
         voiceChannelName: i.voice.channelName,
+        privateChannel: this.discord.channelIsPrivate(i.voice.channelId) ?? true, // unknown: treated as closed (fails closed)
       });
       const minutes = Math.max(1, Math.round(cfg.stream.captureTimeoutSeconds / 60));
       await i.reply({
@@ -74,7 +77,9 @@ export class CommandsService {
             `Canal de voz: <#${session.voiceChannelId}> · Perfil inicial: ${profileOf(session.profile).label}.`,
             "",
             `Clique em **Iniciar compartilhamento**, entre com a sua conta Discord e escolha a tela, janela ou aba. O link é pessoal, funciona uma única vez e expira em ${minutes} min.`,
-            "O anúncio será publicado assim que a imagem estiver ativa.",
+            session.privateChannel
+              ? "Este canal de voz é fechado: a transmissão só aparece para quem tem acesso a ele, e o anúncio vai para o chat do próprio canal."
+              : "O anúncio será publicado assim que a imagem estiver ativa.",
           ].join("\n"),
           color: COLORS.primary,
           fields: [],
@@ -110,7 +115,11 @@ export class CommandsService {
 
   async #list(i: CommandInvocation): Promise<void> {
     const cfg = appConfig();
-    const live = this.streams.active().filter((s) => isWatchable(s.state));
+    const live: StreamSession[] = [];
+    for (const s of this.streams.active()) {
+      // streams of closed voice channels are listed only to members who can see that channel
+      if (isWatchable(s.state) && (s.owner.id === i.member.id || (await this.discord.canSeeChannel(i.member.id, s.voiceChannelId, s.privateChannel)))) live.push(s);
+    }
     if (live.length === 0) return i.reply(info("Nenhuma transmissão ativa", "Ninguém está compartilhando a tela agora. Use `/stream` para começar."));
     return i.reply({
       embed: {

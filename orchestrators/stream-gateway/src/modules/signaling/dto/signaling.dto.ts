@@ -104,3 +104,13 @@ export class AudioChangedDto {
   @Required() @BooleanField()
   enabled!: boolean;
 }
+
+/** Largest accepted preview, base64 (about 36 KB of JPEG: a 320 px frame is usually 8 to 20 KB). */
+export const THUMBNAIL_MAX_BASE64 = 49_152;
+
+/** Broadcaster: a new small preview for the home page (JPEG, base64 without the data: prefix), or null to remove it. */
+@Dto()
+export class ThumbnailDto {
+  @Required() @Nullable() @StringField() @MinLength(16) @MaxLength(THUMBNAIL_MAX_BASE64) @Pattern(/^[A-Za-z0-9+/]+={0,2}$/)
+  jpeg!: string | null;
+}

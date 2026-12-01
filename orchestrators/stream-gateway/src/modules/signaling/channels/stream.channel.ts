@@ -3,7 +3,7 @@ import type { ChannelContext } from "@pso/channels";
 import { Scopes } from "@pso/http";
 import type { QualityProfileId } from "../../../shared/quality";
 import type { MediaInfo } from "../../sessions/domain/stream-session";
-import { AudioChangedDto, IceCandidateDto, QualityChangedDto, RestartDto, SdpDto, SessionJoinDto, SessionLeaveDto, SessionReadyDto, type MediaInfoDto } from "../dto/signaling.dto";
+import { AudioChangedDto, ThumbnailDto, IceCandidateDto, QualityChangedDto, RestartDto, SdpDto, SessionJoinDto, SessionLeaveDto, SessionReadyDto, type MediaInfoDto } from "../dto/signaling.dto";
 import { SignalingService, type SignalKind } from "../services/signaling.service";
 import { StreamAccess } from "./stream-access";
 
@@ -13,7 +13,7 @@ const media = (m: MediaInfoDto | undefined): MediaInfo | undefined =>
 /**
  * `stream.<sessionId>`: one broadcast. Subscribing requires the stream access policy (presence visibility: subscribers see who is
  * connected). Server events: session.state, session.started, session.ended, presence.updated, stream.quality.changed,
- * stream.audio.changed. Client commands below; each answers in the ack with `{ ok: true, ... }` or `{ ok: false, code }`.
+ * stream.audio.changed. Client commands below (stream.thumbnail: the broadcaster's home-page preview); each answers in the ack with `{ ok: true, ... }` or `{ ok: false, code }`.
  */
 @Channel("stream.{sessionId}", { visibility: "presence" })
 export class StreamChannel {
@@ -77,6 +77,12 @@ export class StreamChannel {
   @Scopes("stream:broadcast")
   async audio(@Payload(AudioChangedDto) p: AudioChangedDto, @ChannelParam("sessionId") sessionId: string, @Context() ctx: ChannelContext) {
     return this.signaling.mediaChanged(sessionId, ctx.connectionId, { audio: p.enabled });
+  }
+
+  @OnEvent("stream.thumbnail")
+  @Scopes("stream:broadcast")
+  async thumbnail(@Payload(ThumbnailDto) p: ThumbnailDto, @ChannelParam("sessionId") sessionId: string, @Context() ctx: ChannelContext) {
+    return this.signaling.thumbnail(sessionId, ctx.connectionId, p.jpeg);
   }
 
   @OnUnsubscribe()

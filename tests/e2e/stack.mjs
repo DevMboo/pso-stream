@@ -77,9 +77,13 @@ class FakeDiscord {
 
 export class FakeBot {
   status = "stopped"; sent = []; edits = []; stopped = false; seq = 0;
+  /** closed voice channels: channel id -> members allowed to see and join it */
+  privateChannels = new Map();
   constructor(discord) { this.discord = discord; }
   async start(h) { this.h = h; this.status = "ready"; await h.onReady(); }
   voiceOf(id) { return this.status === "ready" ? (this.discord.users.get(id)?.voice ?? null) : undefined; }
+  channelIsPrivate(ch) { return this.status === "ready" ? this.privateChannels.has(ch) : undefined; }
+  async canAccessChannel(id, ch) { return this.status === "ready" ? (!this.privateChannels.has(ch) || this.privateChannels.get(ch).has(id)) : undefined; }
   async fetchMemberRoles(id) { return this.discord.users.get(id)?.roles ?? null; }
   async send(channelId, view) { const ref = { channelId, messageId: `m${++this.seq}` }; this.sent.push({ ...ref, view }); return ref; }
   async edit(ref, view) { this.edits.push({ messageId: ref.messageId, view }); }

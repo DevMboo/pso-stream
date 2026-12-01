@@ -28,6 +28,11 @@ export interface AccessContext {
    * a channel id, null when not in any voice channel, undefined when unknown (bot not connected).
    */
   readonly callerVoiceChannelId: string | null | undefined;
+  /**
+   * May the caller see the stream's voice channel (always true for open channels)? A stream of a closed channel does not exist for a
+   * member without access to that channel: the answer is "not-found", never a hint that it is there.
+   */
+  readonly canSeeChannel: boolean;
 }
 
 /**
@@ -36,6 +41,7 @@ export interface AccessContext {
  */
 export function decideAccess(session: StreamSession | undefined, caller: Caller, ctx: AccessContext): AccessDecision {
   if (!session) return { allowed: false, reason: "not-found" };
+  if (session.owner.id !== caller.subject && !ctx.canSeeChannel) return { allowed: false, reason: "not-found" };
   if (isTerminal(session.state) || session.state === "ENDING") return { allowed: false, reason: "ended" };
 
   if (session.owner.id === caller.subject) {

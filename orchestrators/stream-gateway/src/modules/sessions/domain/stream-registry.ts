@@ -42,6 +42,8 @@ export interface CreateStreamInput {
   voiceChannelId: string;
   voiceChannelName: string;
   profile?: QualityProfileId;
+  /** the voice channel is closed to @everyone (callers fail closed: unknown counts as private) */
+  privateChannel?: boolean;
 }
 
 /**
@@ -101,9 +103,10 @@ export class StreamRegistry {
     const id = randomId(18);
     const captureMs = this.settings.captureTimeoutSeconds * 1000;
     const s = new StreamSession(id, input.guildId, input.voiceChannelId, input.voiceChannelName, input.owner, profile, sha256(launchToken), this.now(), captureMs);
+    s.privateChannel = input.privateChannel ?? false;
     this.#sessions.set(id, s);
     this.#arm(id, captureMs, () => this.expire(id, "capture-timeout"));
-    log("info", "stream session created", { streamId: id, owner: s.owner.id, voiceChannel: s.voiceChannelId, profile });
+    log("info", "stream session created", { streamId: id, owner: s.owner.id, voiceChannel: s.voiceChannelId, privateChannel: s.privateChannel, profile });
     return { session: s, launchToken };
   }
 
@@ -170,6 +173,27 @@ export class StreamRegistry {
     const before = s.viewers.map((v) => v.userId).sort().join(",");
     s.viewers = viewers.slice();
     if (before !== s.viewers.map((v) => v.userId).sort().join(",")) this.#emit("updated", s, "viewers");
+  }
+
+  /** The voice channel's permissions changed while the stream runs (closed or opened). */
+  setPrivateChannel(id: string, value: boolean): void {
+    const s = this.#sessions.get(id);
+    if (!s || isTerminal(s.state) || s.privateChannel === value) return;
+    s.privateChannel = value;
+    log("info", "stream channel visibility changed", { streamId: id, privateChannel: value });
+  }
+
+  /**
+   * Replaces the home-page preview (null removes it). Only while the stream is watchable. At most one every `minIntervalMs`: returns
+   * false when ignored. No event is emitted (a preview never edits the Discord announcement).
+   */
+  setThumbnail(id: string, jpeg: string | null, minIntervalMs = 5000): boolean {
+    const s = this.#sessions.get(id);
+    if (!s || (s.state !== "LIVE" && s.state !== "RECONNECTING")) return false;
+    if (jpeg === null) { s.thumbnail = null; return true; }
+    if (s.thumbnail && this.now() - s.thumbnail.at < minIntervalMs) return false;
+    s.thumbnail = { jpeg, at: this.now() };
+    return true;
   }
 
   setAnnouncement(id: string, a: { channelId: string; messageId: string }): void {
@@ -264,6 +288,7 @@ export class StreamRegistry {
   }
 
   #finish(s: StreamSession): void {
+    s.thumbnail = null;
     log("info", "stream session ended", { streamId: s.id, state: s.state, reason: s.endReason, durationSeconds: s.startedAt ? Math.round(((s.endedAt ?? this.now()) - s.startedAt) / 1000) : 0 });
     this.#emit("ended", s);
   }

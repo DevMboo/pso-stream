@@ -11,7 +11,7 @@ const session = (state: StreamSession["state"] = "LIVE") => {
   return s;
 };
 const viewer = (id = "2", scopes = [SCOPE_WATCH], roles: string[] = []) => ({ subject: id, scopes, roles });
-const ctx = (o: Partial<AccessContext> = {}): AccessContext => ({ maxViewers: 2, requireSameVoiceChannel: true, callerVoiceChannelId: VOICE, ...o });
+const ctx = (o: Partial<AccessContext> = {}): AccessContext => ({ maxViewers: 2, requireSameVoiceChannel: true, callerVoiceChannelId: VOICE, canSeeChannel: true, ...o });
 
 test("grants: membership and roles decide the scopes, on the server", () => {
   const policy = { allowedRoleIds: [], broadcasterRoleIds: [], adminRoleIds: ["500000000000000001"] };
@@ -50,4 +50,11 @@ test("the viewer limit refuses newcomers but never a viewer who is already watch
   s.viewers = [{ userId: "2", name: "a" }, { userId: "3", name: "b" }];
   assert.deepEqual(decideAccess(s, viewer("4"), ctx()), { allowed: false, reason: "viewer-limit" });
   assert.deepEqual(decideAccess(s, viewer("2"), ctx()), { allowed: true, role: "viewer" });
+});
+
+test("a stream of a closed voice channel does not exist for members who cannot see that channel (its owner always sees it)", () => {
+  assert.deepEqual(decideAccess(session(), viewer(), ctx({ canSeeChannel: false })), { allowed: false, reason: "not-found" });
+  assert.deepEqual(decideAccess(session("ENDED"), viewer(), ctx({ canSeeChannel: false })), { allowed: false, reason: "not-found" });
+  assert.deepEqual(decideAccess(session(), viewer("9", [SCOPE_WATCH], [ROLE_ADMIN]), ctx({ canSeeChannel: false })), { allowed: false, reason: "not-found" });
+  assert.deepEqual(decideAccess(session(), viewer("1", [SCOPE_WATCH, SCOPE_BROADCAST]), ctx({ canSeeChannel: false })), { allowed: true, role: "broadcaster" });
 });

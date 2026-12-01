@@ -93,6 +93,8 @@ export class FakeBotDriver {
   readonly sent: Array<{ channelId: string; messageId: string; view: any }> = [];
   readonly edits: Array<{ messageId: string; view: any }> = [];
   stopped = false;
+  /** closed voice channels: channel id -> members allowed to see and join it */
+  readonly privateChannels = new Map<string, Set<string>>();
   #handlers: { onCommand(i: unknown): Promise<void>; onReady(): Promise<void> } | undefined;
   #seq = 0;
 
@@ -107,6 +109,17 @@ export class FakeBotDriver {
   voiceOf(userId: string) {
     if (this.status !== "ready") return undefined;
     return this.api.users.get(userId)?.voice ?? null;
+  }
+
+  channelIsPrivate(channelId: string) {
+    if (this.status !== "ready") return undefined;
+    return this.privateChannels.has(channelId);
+  }
+
+  async canAccessChannel(userId: string, channelId: string) {
+    if (this.status !== "ready") return undefined;
+    const allowed = this.privateChannels.get(channelId);
+    return !allowed || allowed.has(userId);
   }
 
   async fetchMemberRoles(userId: string) {

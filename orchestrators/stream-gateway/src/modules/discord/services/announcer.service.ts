@@ -20,6 +20,7 @@ interface PersistedAnnouncement {
 
 /**
  * Publishes and maintains the announcement of each stream in the authorized text channel.
+ *  - a stream of a closed voice channel is announced in that voice channel's chat (never in the public channel);
  *  - published only when the stream is LIVE (a capture is active), never while waiting for the screen to be authorized;
  *  - edits are coalesced: at most one per STREAM_ANNOUNCE_MIN_INTERVAL_SECONDS per message (no per-second updates; discord.js also
  *    queues around Discord's rate limits);
@@ -63,11 +64,16 @@ export class AnnouncerService {
       }
       const cfg = appConfig();
       try {
-        const ref = await this.discord.send(cfg.discord.announcementChannelId, liveAnnouncement(s, cfg.publicUrl, cfg.stream.maxViewers));
+        // a stream of a closed voice channel is never announced in the public channel: it goes to the voice channel's own chat, which
+        // only members with access to that channel can read
+        const isPrivate = this.discord.channelIsPrivate(s.voiceChannelId) ?? s.privateChannel;
+        this.streams.setPrivateChannel(s.id, isPrivate);
+        const target = isPrivate ? s.voiceChannelId : cfg.discord.announcementChannelId;
+        const ref = await this.discord.send(target, liveAnnouncement(s, cfg.publicUrl, cfg.stream.maxViewers));
         this.streams.setAnnouncement(s.id, ref);
         this.#lastEditAt.set(s.id, Date.now());
         this.#persistAdd({ sessionId: s.id, channelId: ref.channelId, messageId: ref.messageId, ownerName: s.owner.displayName, voiceChannelId: s.voiceChannelId, startedAt: s.startedAt ?? s.createdAt });
-        log("info", "stream announced on Discord", { streamId: s.id, channel: ref.channelId });
+        log("info", "stream announced on Discord", { streamId: s.id, channel: ref.channelId, privateChannel: isPrivate });
         if (isTerminal(s.state)) await this.#finalize(s); // ended while the message was being sent
       } catch (e) {
         log("error", "stream announcement failed", { streamId: s.id, error: (e as Error).message });

@@ -24,6 +24,16 @@ export class StreamSession {
   announcement: { channelId: string; messageId: string } | null = null;
   profile: QualityProfileId;
   media: MediaInfo | null = null;
+  /**
+   * The voice channel is closed (the @everyone role cannot see or join it): the stream is then hidden from members without access to
+   * that channel (home page, /streams, announcement in the public channel). Refreshed from Discord while the stream runs.
+   */
+  privateChannel = false;
+  /**
+   * Small preview of the shared screen for the home page: a JPEG (base64) sent by the broadcaster's browser every few seconds. Kept in
+   * memory only, replaced by the next one, dropped when the stream ends; never written to disk.
+   */
+  thumbnail: { jpeg: string; at: number } | null = null;
   /** authorized viewers currently attached (maintained by signaling) */
   viewers: Array<{ userId: string; name: string }> = [];
   /** hash of the single-use launch token of the broadcaster's private link, and whether it was used */
@@ -73,6 +83,9 @@ export interface StreamSummary {
   maxViewers: number;
   profile: QualityProfileId;
   media: MediaInfo | null;
+  privateChannel: boolean;
+  /** when the current preview was taken (fetch it from /streams/:id/thumbnail when this changes); null: no preview */
+  thumbnailAt: string | null;
 }
 
 export function summarize(s: StreamSession, maxViewers: number): StreamSummary {
@@ -90,5 +103,7 @@ export function summarize(s: StreamSession, maxViewers: number): StreamSummary {
     maxViewers,
     profile: s.profile,
     media: s.media ? { ...s.media } : null,
+    privateChannel: s.privateChannel,
+    thumbnailAt: s.thumbnail ? new Date(s.thumbnail.at).toISOString() : null,
   };
 }

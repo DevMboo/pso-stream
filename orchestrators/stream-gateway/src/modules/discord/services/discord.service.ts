@@ -21,6 +21,7 @@ export class DiscordService {
 
   readonly driver: BotDriver;
   readonly #memberCache = new Map<string, { roles: readonly string[] | null; at: number }>();
+  readonly #channelAccessCache = new Map<string, { allowed: boolean; at: number }>();
   #starting: Promise<void> | undefined;
   readonly #readyListeners: Array<() => void | Promise<void>> = [];
 
@@ -72,6 +73,30 @@ export class DiscordService {
     return this.driver.voiceOf(userId);
   }
 
+  /** Is the voice channel closed to @everyone right now? undefined when the bot cannot tell. */
+  channelIsPrivate(channelId: string): boolean | undefined {
+    return this.driver.channelIsPrivate(channelId);
+  }
+
+  /**
+   * May this member see a stream held in a voice channel? Streams of open channels are visible to every member; streams of closed
+   * channels only to members Discord lets see and join that channel. Fails closed: unknown means no. Positive and negative answers
+   * are cached for 30 s (channel permissions change rarely; the home page polls).
+   */
+  async canSeeChannel(userId: string, channelId: string, privateAtCreation: boolean): Promise<boolean> {
+    const isPrivate = this.driver.channelIsPrivate(channelId) ?? privateAtCreation;
+    if (!isPrivate) return true;
+    if (this.driver.voiceOf(userId)?.channelId === channelId) return true; // inside the channel: obviously has access
+    const key = `${userId}:${channelId}`;
+    const hit = this.#channelAccessCache.get(key);
+    if (hit && Date.now() - hit.at < 30_000) return hit.allowed;
+    const allowed = await this.driver.canAccessChannel(userId, channelId);
+    if (allowed === undefined) return false;
+    if (this.#channelAccessCache.size > 5000) this.#channelAccessCache.clear();
+    this.#channelAccessCache.set(key, { allowed, at: Date.now() });
+    return allowed;
+  }
+
   /**
    * Current role IDs of a guild member through the bot (official API), cached for SESSION_MEMBERSHIP_RECHECK_SECONDS.
    * null: not a member. undefined: unknown (bot not connected or Discord unavailable).
@@ -104,5 +129,6 @@ export class DiscordService {
       log("warn", "discord bot did not disconnect cleanly", { error: (e as Error).message });
     }
     this.#memberCache.clear();
+    this.#channelAccessCache.clear();
   }
 }

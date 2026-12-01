@@ -6,7 +6,7 @@ import { estimateUploadBps, type QualityProfileId } from "../../../shared/qualit
 import { randomId } from "../../../shared/security/crypto";
 import { sessionStore } from "../../../shared/security/session-store";
 import { DiscordService } from "../../discord/services/discord.service";
-import { accessContextFor } from "../../sessions/domain/access-context";
+import { resolveAccessContext } from "../../sessions/domain/access-context";
 import { decideAccess, type AccessDenial } from "../../sessions/domain/access-policy";
 import { StreamError } from "../../sessions/domain/stream-registry";
 import type { MediaInfo, StreamSession } from "../../sessions/domain/stream-session";
@@ -28,7 +28,12 @@ interface Peer {
   detachTimer: NodeJS.Timeout | undefined;
 }
 
-export type SignalError = AccessDenial | "not-joined" | "unknown-peer" | "not-broadcaster" | "invalid-state" | "media-required";
+export type SignalError = AccessDenial | "not-joined" | "unknown-peer" | "not-broadcaster" | "invalid-state" | "media-required" | "invalid-image" | "too-frequent";
+
+/** A JPEG starts with FF D8 FF and ends with FF D9: the preview must really be one (it is shown to other members as an image). */
+export function isJpeg(b: Buffer): boolean {
+  return b.length > 4 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff && b[b.length - 2] === 0xff && b[b.length - 1] === 0xd9;
+}
 export type Result<T> = ({ ok: true } & T) | { ok: false; code: SignalError };
 
 export interface PeerView {
@@ -65,17 +70,17 @@ export class SignalingService {
   }
 
   // ------------------------------------------------------------------ joins and readiness
-  join(sessionId: string, user: Principal, connectionId: string): Result<{
+  async join(sessionId: string, user: Principal, connectionId: string): Promise<Result<{
     peerId: string;
     role: Role;
     stream: ReturnType<StreamsService["summary"]>;
     ice: IceConfig;
     viewers: PeerView[];
     broadcasterPeerId: string | null;
-  }> {
+  }>> {
     const cfg = appConfig();
     const s = this.streams.get(sessionId);
-    const decision = decideAccess(s, user, accessContextFor(this.discord.voiceOf(user.subject), cfg.stream));
+    const decision = decideAccess(s, user, await resolveAccessContext(this.discord, s, user.subject, cfg.stream));
     if (!decision.allowed || !s) {
       const code = decision.allowed ? "not-found" : decision.reason;
       log("info", "stream join refused", { streamId: sessionId, user: user.subject, reason: code });
@@ -177,6 +182,15 @@ export class SignalingService {
     }
     if (patch.audio !== undefined) void this.#publish(`stream.${sessionId}`, "stream.audio.changed", { enabled: patch.audio });
     return { ok: true };
+  }
+
+  /** Broadcaster-only: replaces the home-page preview (null removes it). Rate limited to one every 5 s; JPEG only. */
+  thumbnail(sessionId: string, connectionId: string, jpeg: string | null): Result<object> {
+    const peer = this.#peerOf(sessionId, connectionId);
+    if (!peer) return { ok: false, code: "not-joined" };
+    if (peer.role !== "broadcaster") return { ok: false, code: "not-broadcaster" };
+    if (jpeg !== null && !isJpeg(Buffer.from(jpeg, "base64"))) return { ok: false, code: "invalid-image" };
+    return this.streams.setThumbnail(sessionId, jpeg) ? { ok: true } : { ok: false, code: "too-frequent" };
   }
 
   // ------------------------------------------------------------------ leaving

@@ -9,6 +9,7 @@ import {
   GatewayIntentBits,
   InteractionContextType,
   MessageFlags,
+  PermissionFlagsBits,
   REST,
   Routes,
   SlashCommandBuilder,
@@ -18,6 +19,9 @@ import {
 } from "discord.js";
 import { log } from "@pso/http";
 import { COMMANDS, type BotDriver, type BotHandlers, type BotStatus, type CommandInvocation, type MessageRef, type MessageView, type VoiceInfo } from "./bot-driver";
+
+/** What "having access to a voice channel" means: seeing it and being allowed to connect. */
+const CHANNEL_ACCESS = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.Connect];
 
 export interface DiscordJsDriverOptions {
   token: string;
@@ -146,6 +150,27 @@ export class DiscordJsDriver implements BotDriver {
     if (!g) return undefined;
     const ch = g.voiceStates.cache.get(userId)?.channel;
     return ch ? { channelId: ch.id, channelName: ch.name } : null;
+  }
+
+  channelIsPrivate(channelId: string): boolean | undefined {
+    const g = this.#guild();
+    const ch = g?.channels.cache.get(channelId);
+    if (!g || !ch || !("permissionsFor" in ch)) return undefined;
+    return !ch.permissionsFor(g.roles.everyone).has(CHANNEL_ACCESS);
+  }
+
+  async canAccessChannel(userId: string, channelId: string): Promise<boolean | undefined> {
+    const g = this.#guild();
+    const ch = g?.channels.cache.get(channelId);
+    if (!g || !ch || !("permissionsFor" in ch)) return undefined;
+    try {
+      const m = g.members.cache.get(userId) ?? (await g.members.fetch(userId));
+      return ch.permissionsFor(m).has(CHANNEL_ACCESS);
+    } catch (e) {
+      if (e instanceof DiscordAPIError && (e.code === 10007 || e.code === 10013)) return false;
+      log("warn", "discord channel permission lookup failed", { error: (e as Error).message });
+      return undefined;
+    }
   }
 
   async fetchMemberRoles(userId: string): Promise<readonly string[] | null | undefined> {

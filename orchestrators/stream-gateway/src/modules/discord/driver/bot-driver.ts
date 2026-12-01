@@ -70,6 +70,13 @@ export interface BotDriver {
   start(handlers: BotHandlers): Promise<void>;
   /** voice channel of a member right now: info, null when in none, undefined when unknown (not connected) */
   voiceOf(userId: string): VoiceInfo | null | undefined;
+  /**
+   * Is this voice channel closed (the @everyone role cannot see it or connect to it)? undefined when unknown (not connected, or the
+   * channel is not in the bot's cache).
+   */
+  channelIsPrivate(channelId: string): boolean | undefined;
+  /** may this member see and connect to the channel (Discord's own permission calculation)? undefined when unknown */
+  canAccessChannel(userId: string, channelId: string): Promise<boolean | undefined>;
   /** role IDs of a guild member, null when not a member, undefined when unknown */
   fetchMemberRoles(userId: string): Promise<readonly string[] | null | undefined>;
   send(channelId: string, view: MessageView): Promise<MessageRef>;
@@ -92,6 +99,8 @@ export class DisabledDriver implements BotDriver {
   readonly lastError = undefined;
   async start(): Promise<void> { /* nothing */ }
   voiceOf(): undefined { return undefined; }
+  channelIsPrivate(): undefined { return undefined; }
+  async canAccessChannel(): Promise<undefined> { return undefined; }
   async fetchMemberRoles(): Promise<undefined> { return undefined; }
   async send(): Promise<MessageRef> { throw new Error("the Discord bot is disabled"); }
   async edit(): Promise<void> { throw new Error("the Discord bot is disabled"); }

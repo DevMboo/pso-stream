@@ -171,9 +171,18 @@ Encaminhamento de portas no roteador **não** funciona sob CGNAT (operadoras que
 | Canal de anúncios | **Assistir transmissão** → login Discord → player (volume, mudo, tela cheia, Picture-in-Picture, resolução/FPS recebidos) |
 | `/stream-stop` | encerra a sua; administradores escolhem um `membro` para encerrar a dele |
 | `/streams`, `/stream-status`, `/stream-help` | lista, estado da sua, ajuda |
-| Página inicial | transmissões ativas e **Compartilhar tela** (exige estar num canal de voz) |
+| Página inicial | transmissões ativas com **prévia** (miniatura de 320 px atualizada a cada 20 s, não é vídeo) e **Compartilhar tela** (exige estar num canal de voz) |
 
 O botão **Parar compartilhamento** do navegador também encerra a transmissão. O áudio é sempre o da fonte escolhida (nunca o microfone).
+
+**Canais de voz fechados.** Se o canal de voz da transmissão não é visível para `@everyone` (sem *Ver canal* ou *Conectar*), a
+transmissão e a prévia só existem para quem o Discord deixa ver e entrar nesse canal: ficam fora da página inicial e do `/streams`, o
+link responde "não encontrada" para os demais, e o anúncio vai para o chat do próprio canal de voz, nunca para o canal público. Para
+o anúncio aparecer, o bot precisa de *Ver canal* e *Enviar mensagens* nesse canal. Na dúvida (bot desconectado), a transmissão é
+tratada como fechada.
+
+**Prévia.** O navegador do transmissor envia um JPEG pequeno (≈10–20 KB) a cada 20 s; o servidor guarda só o último, em memória, e o
+descarta ao fim da transmissão. O transmissor pode desligar com **Prévia na página inicial**.
 
 ## Segurança (resumo)
 
@@ -183,12 +192,12 @@ segura; associação ao servidor verificada pela API oficial no login e revalida
 autenticado por ticket assinado de 10 min (nunca na URL), origem restrita a `APP_PUBLIC_URL`, cada inscrição e evento autorizado
 individualmente, identidade do remetente derivada da conexão (nunca do payload), DTOs estritos e limitados, rate limiting HTTP
 (por IP e por usuário) e por conexão WebSocket; CSP compatível com WebRTC; logs sem tokens, cookies, segredos ou SDP. Nenhuma mídia,
-captura ou gravação é armazenada.
+captura ou gravação é armazenada em disco (a prévia da página inicial fica só em memória, uma por transmissão, e é descartada ao fim).
 
 ## Testes
 
 ```bash
-cd orchestrators/stream-gateway && npm test   # 29 unitários + 22 integração (app PSO real, Discord simulado)
+cd orchestrators/stream-gateway && npm test   # 31 unitários + 24 integração (app PSO real, Discord simulado)
 cd frontends/fei-stream && npm test           # 12 (navegação PSO, captura, componentes)
 cd tests/e2e && npm install && sh extract-fei.sh && npm test   # WebRTC real no Chrome (fonte sintética de teste)
 ```

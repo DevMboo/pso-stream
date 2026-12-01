@@ -141,6 +141,8 @@ describe("PSO Stream integration", () => {
   let launchToken = "";
   let a: WsClient, b: WsClient, c: WsClient;
   let peerA = "", peerB = "", peerC = "";
+  let otherId = "";
+  let fSock: WsClient;
 
   test("bot lifecycle: started with the application, stale announcements reconciled", async () => {
     assert.equal(driver.status, "ready");
@@ -370,6 +372,8 @@ describe("PSO Stream integration", () => {
   });
 
   test("sessions are isolated: a second stream and its signaling are unreachable from the first one's peers", async () => {
+    // voice channel Jogos is closed: only F and the administrator G can see it
+    driver.privateChannels.set(V2.channelId, new Set([F.id, G.id]));
     const created = await S["F"]!.post("/streams", { profile: "480p30" });
     assert.equal(created.status, 201);
     const other = ((await created.json()) as { stream: { id: string; state: string } }).stream;
@@ -379,11 +383,46 @@ describe("PSO Stream integration", () => {
     const jf = await f.send(`stream.${other.id}`, "session.join", {});
     await f.subscribe(`peer.${jf.peerId}`);
     await f.send(`stream.${other.id}`, "session.ready", { media: MEDIA, profile: "480p30" });
+    otherId = other.id;
+    fSock = f;
     // C (voice channel Geral) cannot reach F's stream (voice channel Jogos), nor its inbox
     await assert.rejects(c.subscribe(`stream.${other.id}`), (e: { code: string }) => e.code === "PSO_CHANNEL_FORBIDDEN");
     await assert.rejects(c.subscribe(`peer.${jf.peerId}`), (e: { code: string }) => e.code === "PSO_CHANNEL_FORBIDDEN");
     // a second stream for the same user is refused
     assert.equal((await S["F"]!.post("/streams", {})).status, 409);
+  });
+
+  test("closed voice channel: hidden from members without access everywhere, announced only in the channel's own chat", async () => {
+    await sleep(50);
+    const announcement = driver.sent.at(-1)!;
+    assert.equal(announcement.channelId, V2.channelId, "never announced in the public channel");
+    // B cannot see Jogos: the stream does not exist for B
+    const listB = (await (await S["B"]!.get("/streams")).json()) as { streams: Array<{ id: string }> };
+    assert.equal(listB.streams.some((x) => x.id === otherId), false);
+    assert.equal((await S["B"]!.get(`/streams/${otherId}`)).status, 404);
+    const replyB = await driver.invoke("streams", B.id);
+    assert.equal(JSON.stringify(replyB).includes(otherId), false);
+    // G has access to the channel
+    const listG = (await (await S["G"]!.get("/streams")).json()) as { streams: Array<{ id: string; privateChannel: boolean }> };
+    assert.equal(listG.streams.find((x) => x.id === otherId)?.privateChannel, true);
+    assert.match(JSON.stringify(await driver.invoke("streams", G.id)), new RegExp(otherId));
+  });
+
+  test("previews: broadcaster only, real JPEG only, rate limited, visible under the same rule as the stream", async () => {
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, ...new Array(24).fill(7), 0xff, 0xd9]).toString("base64");
+    assert.deepEqual(await fSock.send(`stream.${otherId}`, "stream.thumbnail", { jpeg: Buffer.from("<svg onload=alert(1)>not a jpeg</svg>").toString("base64") }), { ok: false, code: "invalid-image" });
+    await assert.rejects(fSock.send(`stream.${otherId}`, "stream.thumbnail", { jpeg: "not base64 !!" }), (e: { code: string }) => e.code === "PSO_CHANNEL_INVALID_PAYLOAD");
+    assert.deepEqual(await fSock.send(`stream.${otherId}`, "stream.thumbnail", { jpeg }), { ok: true });
+    assert.deepEqual(await fSock.send(`stream.${otherId}`, "stream.thumbnail", { jpeg }), { ok: false, code: "too-frequent" });
+    const g = (await (await S["G"]!.get("/streams")).json()) as { streams: Array<{ id: string; thumbnailAt: string | null }> };
+    assert.ok(g.streams.find((x) => x.id === otherId)?.thumbnailAt);
+    const thr = await S["G"]!.get(`/streams/${otherId}/thumbnail`);
+    const th = (await thr.json()) as { image: string };
+    assert.equal(th.image, `data:image/jpeg;base64,${jpeg}`);
+    assert.equal((await S["B"]!.get(`/streams/${otherId}/thumbnail`)).status, 404, "hidden stream, hidden preview");
+    // once the channel is opened, every member sees the stream and its preview
+    driver.privateChannels.delete(V2.channelId);
+    assert.equal((await S["B"]!.get(`/streams/${otherId}/thumbnail`)).status, 200);
   });
 
   test("administrators can read the operational status; members cannot", async () => {

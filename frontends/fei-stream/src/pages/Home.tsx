@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { FiAlertTriangle, FiEye, FiMonitor, FiRadio, FiUsers, FiVolume2 } from "react-icons/fi";
+import { FiAlertTriangle, FiEye, FiLock, FiMonitor, FiRadio, FiUsers, FiVolume2 } from "react-icons/fi";
 import { api, errorCode } from "../app/api";
 import { useStreamSession } from "../app/session";
 import type { StreamSummary } from "../app/types";
@@ -20,6 +20,32 @@ function useNow(intervalMs: number): number {
   return now;
 }
 
+const JPEG_DATA_URL = "data:image/jpeg;base64,";
+
+/**
+ * Home-page previews: a preview is downloaded only when its timestamp changes (a few KB every ~20 s per live stream), never as video.
+ * Previews of streams that left the list are forgotten.
+ */
+function useThumbnails(streams: StreamSummary[] | null): Record<string, string> {
+  const [images, setImages] = useState<Record<string, { at: string; src: string }>>({});
+  const requested = useRef(new Map<string, string>());
+  useEffect(() => {
+    if (!streams) return;
+    const ids = new Set(streams.map((s) => s.id));
+    for (const id of [...requested.current.keys()]) if (!ids.has(id)) requested.current.delete(id);
+    setImages((all) => Object.fromEntries(Object.entries(all).filter(([id]) => ids.has(id))));
+    for (const s of streams) {
+      const at = s.thumbnailAt;
+      if (!at || requested.current.get(s.id) === at) continue;
+      requested.current.set(s.id, at);
+      void api.get<{ image: string }>(`/streams/${encodeURIComponent(s.id)}/thumbnail`)
+        .then((r) => { if (r.image.startsWith(JPEG_DATA_URL)) setImages((all) => ({ ...all, [s.id]: { at, src: r.image } })); })
+        .catch(() => { requested.current.delete(s.id); });
+    }
+  }, [streams]);
+  return Object.fromEntries(Object.entries(images).map(([id, v]) => [id, v.src]));
+}
+
 /** Active streams and the "share my screen" entry point. Refreshed every 15 s while the page is visible (no aggressive polling). */
 export default function Home() {
   const session = useStreamSession();
@@ -29,6 +55,7 @@ export default function Home() {
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
   const now = useNow(1000);
+  const thumbs = useThumbnails(streams);
 
   const load = useCallback(async () => {
     try {
@@ -105,13 +132,25 @@ export default function Home() {
           {streams.map((s) => {
             const own = s.owner.id === session.me!.user.id;
             const since = s.startedAt ? formatElapsed(now - Date.parse(s.startedAt)) : null;
+            const target = own ? `/broadcast/${encodeURIComponent(s.id)}` : `/watch/${encodeURIComponent(s.id)}`;
+            const thumb = thumbs[s.id];
             return (
-              <li key={s.id} className="card flex flex-col gap-4 p-4">
+              <li key={s.id} className="card flex flex-col gap-4 overflow-hidden p-4">
+                <Link to={target} tabIndex={-1} aria-hidden="true" className="-mx-4 -mt-4 block aspect-video bg-black">
+                  {thumb ? (
+                    <img src={thumb} alt="" className="h-full w-full object-cover" />
+                  ) : (
+                    <span className="grid h-full place-items-center text-muted"><FiMonitor className="h-8 w-8" /></span>
+                  )}
+                </Link>
                 <div className="flex items-center gap-3">
                   <Avatar src={s.owner.avatarUrl} name={s.owner.name} size={40} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold">{s.owner.name}{own ? <span className="ml-2 text-xs font-normal text-muted">(você)</span> : null}</p>
-                    <p className="flex items-center gap-1 truncate text-sm text-muted"><FiVolume2 className="h-3.5 w-3.5" aria-hidden="true" />{s.voiceChannel.name}</p>
+                    <p className="flex items-center gap-1 truncate text-sm text-muted">
+                      {s.privateChannel ? <FiLock className="h-3.5 w-3.5 shrink-0" aria-label="Canal fechado" /> : <FiVolume2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                      {s.voiceChannel.name}
+                    </p>
                   </div>
                   <StateBadge state={s.state} />
                 </div>
@@ -121,9 +160,9 @@ export default function Home() {
                   {s.media && s.media.height > 0 ? <span>{s.media.height}p</span> : null}
                 </div>
                 {own ? (
-                  <Link to={`/broadcast/${encodeURIComponent(s.id)}`} className="btn btn-secondary mt-auto"><FiRadio aria-hidden="true" /> Abrir painel</Link>
+                  <Link to={target} className="btn btn-secondary mt-auto"><FiRadio aria-hidden="true" /> Abrir painel</Link>
                 ) : (
-                  <Link to={`/watch/${encodeURIComponent(s.id)}`} className="btn btn-primary mt-auto"><FiEye aria-hidden="true" /> Assistir</Link>
+                  <Link to={target} className="btn btn-primary mt-auto"><FiEye aria-hidden="true" /> Assistir</Link>
                 )}
               </li>
             );

@@ -124,6 +124,38 @@ export function watchAudioLevel(stream: MediaStream, onLevel: (level: number) =>
   return () => { clearInterval(timer); src.disconnect(); void ctx.close().catch(() => undefined); };
 }
 
+/**
+ * A small JPEG of the current frame (base64, no data: prefix) for the home-page preview: at most `maxWidth` pixels wide, about 8 to
+ * 20 KB. Uses ImageCapture.grabFrame when available (keeps working while this tab is in the background), otherwise the preview video
+ * element. Returns null when no frame is available. Never changes what is transmitted.
+ */
+export async function snapshotJpeg(stream: MediaStream, fallback: HTMLVideoElement | null, maxWidth = 320, quality = 0.6): Promise<string | null> {
+  const track = stream.getVideoTracks()[0];
+  if (!track || track.readyState !== "live") return null;
+  let source: CanvasImageSource | null = null;
+  let w = 0, h = 0;
+  const IC = (globalThis as unknown as { ImageCapture?: new (t: MediaStreamTrack) => { grabFrame(): Promise<ImageBitmap> } }).ImageCapture;
+  if (IC) {
+    try {
+      const bmp = await new IC(track).grabFrame();
+      source = bmp; w = bmp.width; h = bmp.height;
+    } catch { /* fall back to the video element */ }
+  }
+  if (!source && fallback && fallback.videoWidth > 0) { source = fallback; w = fallback.videoWidth; h = fallback.videoHeight; }
+  if (!source || w === 0 || h === 0) return null;
+  const scale = Math.min(1, maxWidth / w);
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(w * scale));
+  canvas.height = Math.max(1, Math.round(h * scale));
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+  if (typeof ImageBitmap !== "undefined" && source instanceof ImageBitmap) source.close();
+  const url = canvas.toDataURL("image/jpeg", quality);
+  const prefix = "data:image/jpeg;base64,";
+  return url.startsWith(prefix) ? url.slice(prefix.length) : null;
+}
+
 export function stopStream(stream: MediaStream | null | undefined): void {
   stream?.getTracks().forEach((t) => t.stop());
 }

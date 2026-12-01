@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { FiActivity, FiAlertTriangle, FiClock, FiVolume2, FiLock, FiMonitor, FiMusic, FiRefreshCw, FiSquare, FiUploadCloud, FiUsers, FiWifi, FiXCircle } from "react-icons/fi";
+import { FiActivity, FiAlertTriangle, FiClock, FiImage, FiVolume2, FiLock, FiMonitor, FiMusic, FiRefreshCw, FiSquare, FiUploadCloud, FiUsers, FiWifi, FiXCircle } from "react-icons/fi";
 import { api, errorCode } from "../app/api";
 import { END_REASON_LABEL, formatBitrate, formatElapsed } from "../app/format";
 import { useStreamSession } from "../app/session";
 import type { AccessDecision, EndReason, JoinResult, MediaInfo, StreamSummary } from "../app/types";
 import { Avatar, ConfirmDialog, Spinner, Stat, StateBadge, StatePanel } from "../components/ui";
 import { Broadcaster, type BroadcastStats, type ViewerLink } from "../stream/broadcaster";
-import { applyProfile, browserSupport, captureDisplay, CaptureError, mediaInfoOf, stopStream, watchAudioLevel } from "../stream/capture";
+import { applyProfile, browserSupport, captureDisplay, CaptureError, mediaInfoOf, snapshotJpeg, stopStream, watchAudioLevel } from "../stream/capture";
 import { estimateUploadBps, profileOf, QUALITY_PROFILES, type QualityProfileId } from "../stream/quality";
 import { StreamSignaling, type SignalEvent } from "../stream/signaling";
 
@@ -35,6 +35,14 @@ const AUDIO_HELP: Record<MediaInfo["surface"], string> = {
   window: "O navegador não captura o áudio de uma janela. Escolha novamente a “Tela inteira” marcando “Compartilhar também o áudio do sistema”, ou a aba que toca o som marcando “Compartilhar áudio da guia”.",
   unknown: "O navegador não entregou áudio para esta fonte. Escolha novamente uma aba (marcando “Compartilhar áudio da guia”) ou a tela inteira (marcando “Compartilhar também o áudio do sistema”). Use Chrome ou Edge no computador.",
 };
+
+/** Seconds between two home-page previews (the server accepts at most one every 5 s). */
+const THUMBNAIL_EVERY_MS = 20_000;
+const THUMBNAIL_PREF = "pso-stream.thumbnail";
+
+function readThumbnailPref(): boolean {
+  try { return localStorage.getItem(THUMBNAIL_PREF) !== "off"; } catch { return true; }
+}
 
 const CLAIM_ERRORS: Record<string, { title: string; text: string }> = {
   "not-owner": { title: "Esta transmissão não é sua", text: "O link de compartilhamento é pessoal. Use /stream no Discord para criar a sua." },
@@ -67,6 +75,7 @@ export default function Broadcast() {
   const [now, setNow] = useState(Date.now());
   const [audioMissing, setAudioMissing] = useState<MediaInfo["surface"] | null>(null);
   const [audioLevel, setAudioLevel] = useState(0);
+  const [showThumb, setShowThumb] = useState(readThumbnailPref);
   const pending = useRef<MediaStream | null>(null);
   const stopMeter = useRef<(() => void) | undefined>(undefined);
   const previewRef = useRef<HTMLVideoElement>(null);
@@ -170,6 +179,30 @@ export default function Broadcast() {
     return () => { cancelled = true; void teardown(true); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  // home-page preview: a small frame every 20 s while live (nothing is sent when the broadcaster turns it off)
+  const onAir = capturing && stream?.state === "LIVE";
+  useEffect(() => {
+    if (!onAir || !showThumb) return;
+    let stopped = false;
+    const send = async () => {
+      const e = eng.current;
+      const s = e?.caster?.stream;
+      if (!e || !s || stopped) return;
+      const jpeg = await snapshotJpeg(s, previewRef.current).catch(() => null);
+      if (jpeg && !stopped) await e.signaling.send("stream.thumbnail", { jpeg }).catch(() => undefined);
+    };
+    const first = setTimeout(() => void send(), 1500);
+    const timer = setInterval(() => void send(), THUMBNAIL_EVERY_MS);
+    return () => { stopped = true; clearTimeout(first); clearInterval(timer); };
+  }, [onAir, showThumb]);
+
+  async function toggleThumb() {
+    const next = !showThumb;
+    setShowThumb(next);
+    try { localStorage.setItem(THUMBNAIL_PREF, next ? "on" : "off"); } catch { /* preference not kept */ }
+    if (!next) await eng.current?.signaling.send("stream.thumbnail", { jpeg: null }).catch(() => undefined);
+  }
 
   // warn before leaving the page while live
   useEffect(() => {
@@ -331,6 +364,9 @@ export default function Broadcast() {
           <button type="button" role="switch" aria-checked={audioShared} onClick={() => void toggleAudio()} disabled={capturing && !hasAudioTrack} className={`btn ${audioShared ? "btn-secondary" : "btn-ghost"}`} title={capturing && !hasAudioTrack ? "Esta fonte não tem áudio" : undefined}>
             <FiMusic aria-hidden="true" /> {capturing ? (hasAudioTrack ? (audioOn ? "Áudio ativado" : "Áudio desativado") : "Sem áudio na fonte") : wantAudio ? "Compartilhar áudio: sim" : "Compartilhar áudio: não"}
           </button>
+          <button type="button" role="switch" aria-checked={showThumb} onClick={() => void toggleThumb()} className={`btn ${showThumb ? "btn-secondary" : "btn-ghost"}`} title="Uma imagem pequena da sua tela, atualizada a cada 20 s, na página inicial do PSO Stream">
+            <FiImage aria-hidden="true" /> {showThumb ? "Prévia na página inicial: sim" : "Prévia na página inicial: não"}
+          </button>
           <button type="button" className="btn btn-danger ml-auto" onClick={() => (capturing || live ? setConfirmEnd(true) : void endStream())}><FiSquare aria-hidden="true" /> Encerrar transmissão</button>
         </div>
         <p className="mt-3 text-xs text-muted">Para transmitir com som, marque a opção de áudio na janela do navegador: “Compartilhar áudio da guia” para uma aba, ou “Compartilhar também o áudio do sistema” para a tela inteira (Windows). Janelas não têm áudio. O áudio é o da fonte escolhida, nunca o microfone.</p>
@@ -360,6 +396,12 @@ export default function Broadcast() {
           )}
         </div>
         {stream ? <p className="flex items-center gap-2 text-xs text-muted"><Avatar src={stream.owner.avatarUrl} name={stream.owner.name} size={20} />Canal de voz: {stream.voiceChannel.name}</p> : null}
+        {stream?.privateChannel ? (
+          <p className="flex items-start gap-2 rounded-pso border border-line bg-surface-2 p-2 text-xs text-muted">
+            <FiLock className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            Canal de voz fechado: esta transmissão e a prévia só aparecem para quem tem acesso a {stream.voiceChannel.name}. O anúncio vai para o chat do próprio canal.
+          </p>
+        ) : null}
       </aside>
 
       <ConfirmDialog open={confirmEnd} title="Encerrar a transmissão?" confirmLabel="Encerrar" danger onConfirm={() => void endStream()} onCancel={() => setConfirmEnd(false)}>

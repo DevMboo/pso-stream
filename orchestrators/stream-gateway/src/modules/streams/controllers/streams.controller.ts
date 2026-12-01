@@ -6,7 +6,7 @@ import { OPAQUE_ID } from "../../../shared/security/crypto";
 import { isAdmin } from "../../../shared/security/grants";
 import { sessionStore } from "../../../shared/security/session-store";
 import { DiscordService } from "../../discord/services/discord.service";
-import { accessContextFor } from "../../sessions/domain/access-context";
+import { resolveAccessContext } from "../../sessions/domain/access-context";
 import { decideAccess } from "../../sessions/domain/access-policy";
 import { StreamError } from "../../sessions/domain/stream-registry";
 import { isActive, isWatchable } from "../../sessions/domain/stream-state";
@@ -30,10 +30,19 @@ function toHttp(e: unknown): never {
 export class StreamsController {
   constructor(private readonly streams: StreamsService, private readonly discord: DiscordService) {}
 
-  /** Live streams (and the caller's own active one), for the home page. */
+  /**
+   * Live streams (and the caller's own active one), for the home page. A stream held in a closed voice channel is listed only for
+   * members who can see that channel.
+   */
   @Get("/")
   async list(@CurrentPrincipal() p: Principal) {
-    const visible = this.streams.all().filter((s) => isWatchable(s.state) || (s.owner.id === p.subject && isActive(s.state)));
+    const candidates = this.streams.all().filter((s) => isWatchable(s.state) || (s.owner.id === p.subject && isActive(s.state)));
+    const visible: typeof candidates = [];
+    for (const s of candidates) {
+      const now = this.discord.channelIsPrivate(s.voiceChannelId);
+      if (now !== undefined) this.streams.setPrivateChannel(s.id, now);
+      if (s.owner.id === p.subject || (await this.discord.canSeeChannel(p.subject, s.voiceChannelId, s.privateChannel))) visible.push(s);
+    }
     visible.sort((a, b) => (b.startedAt ?? b.createdAt) - (a.startedAt ?? a.createdAt));
     return { streams: visible.map((s) => this.streams.summary(s)), discord: this.discord.status };
   }
@@ -43,8 +52,23 @@ export class StreamsController {
   async get(@Param("id", ID) id: string, @CurrentPrincipal() p: Principal) {
     const s = this.streams.get(id);
     if (!s) throw new HttpError(404, "not_found");
-    const access = decideAccess(s, p, accessContextFor(this.discord.voiceOf(p.subject), appConfig().stream));
+    const access = decideAccess(s, p, await resolveAccessContext(this.discord, s, p.subject, appConfig().stream));
+    // a stream the caller may not see does not exist for them
+    if (!access.allowed && access.reason === "not-found") throw new HttpError(404, "not_found");
     return { stream: this.streams.summary(s), access };
+  }
+
+  /**
+   * The home-page preview of a stream (small JPEG as a data URL), for whoever may see the stream in the list. 404 when there is none.
+   * Never cached by the browser or a proxy: it is replaced every few seconds and is private to the server's members.
+   */
+  @Get("/:id/thumbnail")
+  async thumbnail(@Param("id", ID) id: string, @CurrentPrincipal() p: Principal) {
+    const s = this.streams.get(id);
+    const own = s?.owner.id === p.subject;
+    if (!s || !s.thumbnail || !(isWatchable(s.state) || own)) throw new HttpError(404, "not_found");
+    if (!own && !(await this.discord.canSeeChannel(p.subject, s.voiceChannelId, s.privateChannel))) throw new HttpError(404, "not_found");
+    return { image: `data:image/jpeg;base64,${s.thumbnail.jpeg}`, at: new Date(s.thumbnail.at).toISOString() };
   }
 
   /** Starts a stream from the web page; the creator is also its broadcaster, so it is claimed at once. */
@@ -61,7 +85,8 @@ export class StreamsController {
     const owner = sessionStore.profileOf(p.subject);
     if (!owner) throw new HttpError(401, "unauthorized");
     try {
-      const { session, launchToken } = this.streams.create({ owner, guildId: cfg.discord.guildId, voiceChannelId: voice.channelId, voiceChannelName: voice.channelName, ...(dto.profile ? { profile: dto.profile as never } : {}) });
+      const privateChannel = this.discord.channelIsPrivate(voice.channelId) ?? true; // unknown: treated as closed (fails closed)
+      const { session, launchToken } = this.streams.create({ owner, guildId: cfg.discord.guildId, voiceChannelId: voice.channelId, voiceChannelName: voice.channelName, privateChannel, ...(dto.profile ? { profile: dto.profile as never } : {}) });
       this.streams.claim(session.id, p.subject, launchToken);
       return created({ stream: this.streams.summary(session) }, `/streams/${session.id}`);
     } catch (e) {

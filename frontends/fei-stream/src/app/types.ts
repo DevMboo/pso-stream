@@ -25,6 +25,10 @@ export interface StreamSummary {
   maxViewers: number;
   profile: QualityProfileId;
   media: MediaInfo | null;
+  /** the voice channel is closed: only members with access to it see this stream */
+  privateChannel: boolean;
+  /** when the current home-page preview was taken; null when there is none */
+  thumbnailAt: string | null;
 }
 
 export type AccessDenial = "not-found" | "ended" | "not-started" | "forbidden" | "not-in-voice-channel" | "viewer-limit" | "discord-unavailable" | "not-claimed";

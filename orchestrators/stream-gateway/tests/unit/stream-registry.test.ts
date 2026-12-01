@@ -142,3 +142,26 @@ test("a failing event listener cannot break the state machine", () => {
   assert.equal(session.state, "WAITING_CAPTURE");
   r.shutdown();
 });
+
+test("home-page preview: only while watchable, rate limited, removable, dropped when the stream ends", () => {
+  let t = 1_000_000;
+  const r = reg({}, () => t);
+  const { session, launchToken } = r.create({ owner: owner("1"), guildId: "g", voiceChannelId: "900000000000000001", voiceChannelName: "Geral", privateChannel: true });
+  assert.equal(session.privateChannel, true);
+  r.claim(session.id, "1", launchToken);
+  assert.equal(r.setThumbnail(session.id, "AAAA"), false, "not before the capture is live");
+  r.markLive(session.id, MEDIA);
+  assert.equal(r.setThumbnail(session.id, "AAAA"), true);
+  assert.equal(r.summary(session).thumbnailAt, new Date(t).toISOString());
+  t += 1000;
+  assert.equal(r.setThumbnail(session.id, "BBBB"), false, "at most one every 5 s");
+  t += 5000;
+  assert.equal(r.setThumbnail(session.id, "BBBB"), true);
+  assert.equal(session.thumbnail?.jpeg, "BBBB");
+  assert.equal(r.setThumbnail(session.id, null), true);
+  assert.equal(r.summary(session).thumbnailAt, null);
+  r.setThumbnail(session.id, "CCCC");
+  r.end(session.id, "broadcaster");
+  assert.equal(session.thumbnail, null, "nothing is kept after the end");
+  assert.equal(r.setThumbnail(session.id, "DDDD"), false);
+});

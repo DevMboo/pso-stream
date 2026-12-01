@@ -13,6 +13,7 @@
         { "route": "GET /auth/login", "limit": 20, "windowSeconds": 60, "burst": 10 },
         { "route": "GET /auth/callback", "limit": 20, "windowSeconds": 60, "burst": 10 },
         { "route": "POST /auth/channel-token", "limit": 30, "windowSeconds": 60, "burst": 10 },
+        { "route": "GET /streams/:id/thumbnail", "limit": 120, "windowSeconds": 60, "burst": 30 },
         { "route": "POST /streams", "limit": 10, "windowSeconds": 60, "burst": 5 },
         { "route": "POST /streams/:id/claim", "limit": 20, "windowSeconds": 60, "burst": 10 }
       ]
