@@ -108,6 +108,7 @@ export class Broadcaster {
   }
 
   async setProfile(profile: QualityProfileId): Promise<void> {
+    if (profile !== this.#profile) this.#hwH264 = undefined; // the hardware check depends on size and frame rate
     this.#profile = profile;
     for (const p of this.#peers.values()) await this.#applyEncoding(p.pc);
   }

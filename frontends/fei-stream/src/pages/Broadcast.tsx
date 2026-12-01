@@ -255,6 +255,7 @@ export default function Broadcast() {
     const e = eng.current;
     if (!e?.caster) { stopStream(media); return; }
     const wasLive = !!e.caster.stream;
+    await e.caster.setProfile(profileRef.current);
     const audioTrack = media.getAudioTracks()[0];
     setHasAudioTrack(!!audioTrack);
     setAudioOn(!!audioTrack);
@@ -309,10 +310,12 @@ export default function Broadcast() {
 
   async function changeProfile(p: QualityProfileId) {
     setProfile(p);
+    profileRef.current = p;
     const e = eng.current;
+    // the encoders follow the profile even before a screen is picked (otherwise they keep the initial profile's FPS and bitrate caps)
+    await e?.caster?.setProfile(p);
     if (!e?.caster?.stream) return;
     await applyProfile(e.caster.stream, p, priority);
-    await e.caster.setProfile(p);
     await e.signaling.send("stream.quality.changed", { profile: p, media: mediaInfoOf(e.caster.stream) });
   }
 

@@ -143,6 +143,9 @@ test("broadcaster: /stream link, permission denied then granted, preview, LIVE a
   const A = pages.A;
   await signIn(A, link.pathname + link.search);
   await A.waitForFunction(() => location.pathname.startsWith("/broadcast/") && !location.search.includes("t="), { timeout: 15000 });
+  // the profile is changed BEFORE the screen is picked: the encoders must follow it (regression: they kept the initial 30 FPS cap)
+  await A.waitForSelector('select option[value="720p60"]');
+  await A.select('select:has(option[value="720p60"])', "720p60");
   await A.evaluate(() => { window.__e2e.denyNext = true; });
   await clickText(A, "Escolher tela");
   await A.waitForFunction(() => document.body.innerText.includes("permissão foi negada"), { timeout: 10000 });
@@ -198,7 +201,7 @@ test("a late viewer joins; both receive; the broadcaster sees two viewers", asyn
     return { maxBitrate: prm.encodings?.[0]?.maxBitrate ?? null, maxFramerate: prm.encodings?.[0]?.maxFramerate ?? null, degradation: prm.degradationPreference ?? null };
   }));
   note("encoder parameters", { enc });
-  assert.ok(enc.every((e) => e.maxBitrate > 0 && e.maxFramerate > 0 && e.degradation === "maintain-framerate"), "profile and priority reach every encoder");
+  assert.ok(enc.every((e) => e.maxBitrate === 3_500_000 && e.maxFramerate === 60 && e.degradation === "maintain-framerate"), "the profile picked before the capture (720p60) and the priority reach every encoder");
 });
 
 test("home page: a small preview of the live stream (an image, never video); a closed voice channel hides stream and preview", async () => {
