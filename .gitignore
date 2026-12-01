@@ -1,0 +1,12 @@
+node_modules
+dist
+target
+.pso/
+# PSO infrastructure (.infra/): key material, secrets, state and generated configuration are never committed
+.infra/
+
+# PSO Stream runtime data (announcement index) and local env files
+data/
+.env
+.env.*
+!.env.example

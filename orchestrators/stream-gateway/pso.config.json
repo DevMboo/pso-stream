@@ -1,0 +1,30 @@
+{
+  "security": {
+    "authentication": { "provider": "custom", "customProvider": "discord-session" },
+    "propagation": { "forward": "none" }
+  },
+  "server": { "maxBodyBytes": 16384 },
+  "http": {
+    "rateLimit": {
+      "perMinute": 300,
+      "burst": 120,
+      "perPrincipal": true,
+      "routes": [
+        { "route": "GET /auth/login", "limit": 20, "windowSeconds": 60, "burst": 10 },
+        { "route": "GET /auth/callback", "limit": 20, "windowSeconds": 60, "burst": 10 },
+        { "route": "POST /auth/channel-token", "limit": 30, "windowSeconds": 60, "burst": 10 },
+        { "route": "POST /streams", "limit": 10, "windowSeconds": 60, "burst": 5 },
+        { "route": "POST /streams/:id/claim", "limit": 20, "windowSeconds": 60, "burst": 10 }
+      ]
+    }
+  },
+  "channels": {
+    "path": "/channels",
+    "maxConnections": 200,
+    "maxSubscriptionsPerConnection": 8,
+    "maxMessageBytes": 65536,
+    "ratePerSecond": 60,
+    "burst": 240,
+    "idleTimeoutMs": 21600000
+  }
+}

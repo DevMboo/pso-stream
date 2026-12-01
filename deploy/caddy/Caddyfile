@@ -1,0 +1,8 @@
+# Automatic HTTPS (Let's Encrypt) for APP_DOMAIN. The DNS name must point at this host and ports 80/443 must reach it.
+{$APP_DOMAIN} {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy web:8080 {
+		header_up X-Forwarded-Proto https
+	}
+}

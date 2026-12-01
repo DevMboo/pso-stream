@@ -1,0 +1,90 @@
+# PSO Stream (adapted from `pso docker:init`). Secrets are never stored here: values come from .env (see .env.example).
+#
+#   docker compose up -d --build                       web + orchestrator, http://127.0.0.1:8080 (local / behind your own HTTPS proxy)
+#   docker compose --profile https up -d --build       + Caddy with automatic HTTPS for APP_DOMAIN (ports 80/443)
+#   docker compose --profile turn up -d                + coturn TURN relay (host network; see README "STUN/TURN")
+services:
+  stream-gateway:
+    build: ./orchestrators/stream-gateway
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      APP_ENV: "${APP_ENV:-production}"
+      PORT: "3000"
+      HOST: "0.0.0.0"
+      PSO_LOG_FORMAT: json
+      # the web container is the only client; its address is trusted for X-Forwarded-For (rate limiting per real client)
+      RATE_LIMIT_TRUSTED_PROXIES: "172.16.0.0/12,10.0.0.0/8,192.168.0.0/16"
+      PSO_CHANNELS_ACK_SINGLE_INSTANCE: "true"
+      PSO_SHUTDOWN_GRACE_MS: "${PSO_SHUTDOWN_GRACE_MS:-5000}"
+    stop_grace_period: "${PSO_STOP_GRACE_PERIOD:-40s}"
+    read_only: true
+    tmpfs: [/tmp]
+    volumes: [stream-data:/data]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: "${GATEWAY_MEM_LIMIT:-384m}"
+    cpus: "${GATEWAY_CPUS:-1.0}"
+    pids_limit: 256
+    networks: [internal]
+    # not published: only the web container reaches it
+
+  web:
+    build: ./frontends/fei-stream
+    restart: unless-stopped
+    depends_on:
+      stream-gateway: { condition: service_healthy }
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: "${WEB_MEM_LIMIT:-128m}"
+    cpus: "${WEB_CPUS:-0.5}"
+    networks: [internal]
+    ports:
+      # loopback by default: expose it through the https profile, a reverse proxy or a tunnel (README "Exposição externa")
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-8080}:8080"
+
+  caddy:
+    profiles: [https]
+    image: caddy:2.10.2-alpine
+    restart: unless-stopped
+    depends_on: [web]
+    environment:
+      APP_DOMAIN: "${APP_DOMAIN:-}"
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    networks: [internal]
+
+  coturn:
+    profiles: [turn]
+    image: coturn/coturn:4.7.0-alpine
+    restart: unless-stopped
+    # host networking: TURN needs its listening port and a UDP relay port range reachable from the internet without NAT rewriting
+    network_mode: host
+    command:
+      - -c
+      - /etc/coturn/turnserver.conf
+      - --static-auth-secret=${WEBRTC_TURN_SHARED_SECRET:-}
+      - --realm=${TURN_REALM:-pso-stream}
+      - --external-ip=${TURN_EXTERNAL_IP:-}
+    volumes:
+      - ./deploy/coturn/turnserver.conf:/etc/coturn/turnserver.conf:ro
+    mem_limit: 256m
+    security_opt: [no-new-privileges:true]
+
+networks:
+  internal:
+    driver: bridge
+
+volumes:
+  stream-data:
+  caddy-data:
+  caddy-config:

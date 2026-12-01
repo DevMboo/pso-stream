@@ -1,0 +1,13 @@
+{
+  "schema": 1,
+  "fei": "fei-stream",
+  "mode": "production",
+  "orchestrator": {
+    "basePath": "/api",
+    "channelsPath": "/api/channels"
+  },
+  "remotes": {},
+  "auth": {
+    "kind": "none"
+  }
+}

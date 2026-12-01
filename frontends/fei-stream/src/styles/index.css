@@ -1,0 +1,54 @@
+/*
+ * Styling strategy of the application (see the documentation page "Styling and isolation"):
+ *   - the FEI owns the ONE reset (Tailwind Preflight) and the values of the design tokens (shell.css);
+ *   - everything lives in cascade layers (theme < base < components < utilities), so utilities always win over base styles.
+ * PSO Stream sets the token VALUES to its own palette (dark, desktop communication app). The token names are PSO's.
+ */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/preflight.css" layer(base);
+@import "@pso/frontend-react/tokens.css";
+@import "@pso/frontend-react/shell.css";
+@import "tailwindcss/utilities.css" layer(utilities);
+@source "../";
+
+@layer base {
+  :root,
+  [data-theme="dark"],
+  [data-theme="light"] {
+    color-scheme: dark;
+    --pso-bg: #111214;
+    --pso-surface: #1c1d21;
+    --pso-surface-2: #25262b;
+    --pso-line: #34363d;
+    --pso-fg: #f2f3f5;
+    --pso-muted: #a5a7ae;
+    --pso-brand: #5865f2;
+    --pso-brand-fg: #ffffff;
+    --pso-ok: #23a559;
+    --pso-warn: #f0b232;
+    --pso-bad: #ed4245;
+    --pso-radius: 0.5rem;
+  }
+  :focus-visible { outline: 2px solid #8d96ff; outline-offset: 2px; }
+  video { background: #000; }
+}
+
+@layer components {
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; border-radius: var(--pso-radius); padding: 0.5rem 0.9rem; font-size: 0.875rem; font-weight: 600; line-height: 1.25rem; transition: background-color 120ms, opacity 120ms; white-space: nowrap; }
+  .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .btn-primary { background: var(--pso-brand); color: var(--pso-brand-fg); }
+  .btn-primary:hover:not(:disabled) { background: #4752c4; }
+  .btn-secondary { background: var(--pso-surface-2); color: var(--pso-fg); border: 1px solid var(--pso-line); }
+  .btn-secondary:hover:not(:disabled) { background: #2e3036; }
+  .btn-danger { background: var(--pso-bad); color: #fff; }
+  .btn-danger:hover:not(:disabled) { background: #c53639; }
+  .btn-ghost { color: var(--pso-muted); }
+  .btn-ghost:hover:not(:disabled) { color: var(--pso-fg); background: var(--pso-surface-2); }
+  .icon-btn { display: inline-grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: var(--pso-radius); color: var(--pso-fg); }
+  .icon-btn:hover:not(:disabled) { background: rgb(255 255 255 / 0.1); }
+  .card { background: var(--pso-surface); border: 1px solid var(--pso-line); border-radius: calc(var(--pso-radius) * 1.5); }
+  .live-dot { width: 0.5rem; height: 0.5rem; border-radius: 9999px; background: var(--pso-bad); box-shadow: 0 0 0 0 rgb(237 66 69 / 0.6); animation: live-pulse 1.6s infinite; }
+  @keyframes live-pulse { 0% { box-shadow: 0 0 0 0 rgb(237 66 69 / 0.6); } 70% { box-shadow: 0 0 0 6px rgb(237 66 69 / 0); } 100% { box-shadow: 0 0 0 0 rgb(237 66 69 / 0); } }
+  .range { accent-color: var(--pso-brand); }
+}

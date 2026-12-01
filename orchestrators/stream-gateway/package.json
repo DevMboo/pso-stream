@@ -1,0 +1,35 @@
+{
+  "name": "stream-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "dev": "tsc -p . && node --env-file-if-exists=.env dist/main.js",
+    "start": "node dist/main.js",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "tsc -p . && node --import @pso/testing/register --test --test-force-exit \"tests/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@pso/channels": "file:vendor/pso/pso-channels-0.3.0.tgz",
+    "@pso/channels-client": "file:vendor/pso/pso-channels-client-0.3.0.tgz",
+    "@pso/core": "file:vendor/pso/pso-core-0.3.0.tgz",
+    "@pso/http": "file:vendor/pso/pso-http-0.3.0.tgz",
+    "@pso/security": "file:vendor/pso/pso-security-0.3.0.tgz",
+    "discord.js": "14.28.1",
+    "reflect-metadata": "^0.2.2"
+  },
+  "devDependencies": {
+    "@pso/testing": "file:vendor/pso/pso-testing-0.3.0.tgz",
+    "@types/node": "^24.0.0",
+    "@types/ws": "8.18.2",
+    "typescript": "^5.9.3",
+    "ws": "8.23.1"
+  },
+  "files": [
+    "dist",
+    "package.json"
+  ]
+}

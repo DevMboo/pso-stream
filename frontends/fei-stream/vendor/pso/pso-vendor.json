@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "kind": "npm",
+  "version": "0.3.0-rc.1",
+  "files": {
+    "pso-channels-client-0.3.0.tgz": "370a1ff2802e504deb7cdbb120e4f00c074325b28080c3f9a060a72357f68a32",
+    "pso-frontend-0.3.0.tgz": "0142be6eff5a0e7fa569ea995b2d6b603a552290d945ec144bb98298eb9ba566",
+    "pso-frontend-client-0.3.0.tgz": "3b5a5ea2644b787cfffa0ecfa9d85b904d0ea7d1d222b936f14a20f387a0522d",
+    "pso-frontend-react-0.3.0.tgz": "8714694265d44b566c94f8e68deb2fd4e39c594db5354d8063a22b1af4c7875c",
+    "pso-testing-0.3.0.tgz": "6ab4b0ab5e0c97051fccfd269ad7094b576e0ded8a4853a8fb8369d79886f205"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "pso-stream-e2e",
+  "private": true,
+  "type": "module",
+  "description": "Real WebRTC end-to-end test of PSO Stream: real orchestrator, production FEI build, independent Chrome contexts, synthetic media source (test only).",
+  "scripts": {
+    "fei:extract": "sh extract-fei.sh",
+    "test": "node --test --test-force-exit --test-concurrency=1 e2e.test.mjs"
+  },
+  "devDependencies": {
+    "puppeteer-core": "25.18.1",
+    "ws": "8.23.1"
+  }
+}

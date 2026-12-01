@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "name": "pso-stream",
+  "services": [
+    {
+      "name": "stream-gateway",
+      "path": "orchestrators/stream-gateway",
+      "runtime": "node",
+      "role": "orchestrator",
+      "port": 3000,
+      "health": "/health/ready"
+    }
+  ],
+  "frontends": [
+    {
+      "name": "fei-stream",
+      "kind": "fei",
+      "path": "frontends/fei-stream",
+      "port": 4200
+    }
+  ]
+}
