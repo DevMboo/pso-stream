@@ -12,6 +12,12 @@ export class CaptureError extends Error {
   }
 }
 
+/**
+ * What the encoder protects when CPU or upload is short: "fluid" keeps the frame rate and lowers the resolution (games, video,
+ * scrolling); "sharp" keeps the resolution and lowers the frame rate (text, code, slides).
+ */
+export type Priority = "fluid" | "sharp";
+
 export interface Support {
   capture: boolean;
   webrtc: boolean;
@@ -45,20 +51,20 @@ export function displayConstraints(profileId: QualityProfileId, audio: boolean):
  * Asks the browser to share a screen, window or tab. Must be called from a user gesture (a click): the browser shows its own picker
  * and confirmation, which this application never tries to bypass.
  */
-export async function captureDisplay(profileId: QualityProfileId, audio: boolean): Promise<MediaStream> {
+export async function captureDisplay(profileId: QualityProfileId, audio: boolean, priority: Priority = "fluid"): Promise<MediaStream> {
   const s = browserSupport();
   if (!s.secure) throw new CaptureError("insecure", "insecure context");
   if (!s.capture) throw new CaptureError("unsupported", "getDisplayMedia unavailable");
   try {
     const stream = await navigator.mediaDevices.getDisplayMedia(displayConstraints(profileId, audio));
-    tuneVideoTrack(stream, profileId);
+    tuneVideoTrack(stream, profileId, priority);
     return stream;
   } catch (e) {
     const name = (e as DOMException).name;
     if (name === "OverconstrainedError") {
       // some browsers refuse max constraints on certain surfaces: retry with the browser's defaults
       const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio });
-      tuneVideoTrack(stream, profileId);
+      tuneVideoTrack(stream, profileId, priority);
       return stream;
     }
     if (name === "NotAllowedError" || name === "SecurityError") throw new CaptureError("denied", name);
@@ -69,14 +75,14 @@ export async function captureDisplay(profileId: QualityProfileId, audio: boolean
   }
 }
 
-/** Content hint: "detail" keeps text sharp at 30 FPS; "motion" favors smoothness for 60 FPS profiles. */
-export function tuneVideoTrack(stream: MediaStream, profileId: QualityProfileId): void {
+/** Content hint: "motion" favors a steady frame rate (default); "detail" keeps text sharp at 30 FPS when sharpness is preferred. */
+export function tuneVideoTrack(stream: MediaStream, profileId: QualityProfileId, priority: Priority = "fluid"): void {
   const v = stream.getVideoTracks()[0];
-  if (v && "contentHint" in v) v.contentHint = profileOf(profileId).fps >= 60 ? "motion" : "detail";
+  if (v && "contentHint" in v) v.contentHint = priority === "sharp" && profileOf(profileId).fps < 60 ? "detail" : "motion";
 }
 
 /** Applies a new profile to a live capture without asking the user again. */
-export async function applyProfile(stream: MediaStream, profileId: QualityProfileId): Promise<void> {
+export async function applyProfile(stream: MediaStream, profileId: QualityProfileId, priority: Priority = "fluid"): Promise<void> {
   const v = stream.getVideoTracks()[0];
   if (!v) return;
   const p = profileOf(profileId);
@@ -85,7 +91,7 @@ export async function applyProfile(stream: MediaStream, profileId: QualityProfil
   } catch {
     /* the source cannot produce it: encoding parameters still cap the bitrate */
   }
-  tuneVideoTrack(stream, profileId);
+  tuneVideoTrack(stream, profileId, priority);
 }
 
 /** What the capture really produces (reported to the server for the announcement and the viewers). */

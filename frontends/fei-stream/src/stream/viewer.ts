@@ -1,6 +1,9 @@
 import type { IceConfig } from "../app/types";
 import type { StreamSignaling } from "./signaling";
 
+/** Target playout buffer of the received tracks (ms): steadier frame pacing for a small, constant delay. */
+const JITTER_BUFFER_MS = 150;
+
 export interface ViewStats {
   width: number;
   height: number;
@@ -77,6 +80,9 @@ export class Viewer {
     this.#pc = pc;
     this.#stream = new MediaStream();
     pc.ontrack = (ev) => {
+      // a small playout buffer (Chromium) absorbs network jitter so frames are shown at a steady pace, at ~150 ms of extra delay
+      const r = ev.receiver as RTCRtpReceiver & { jitterBufferTarget?: number | null };
+      if ("jitterBufferTarget" in r) { try { r.jitterBufferTarget = JITTER_BUFFER_MS; } catch { /* not supported */ } }
       this.#stream.addTrack(ev.track);
       ev.track.onended = () => this.#stream.removeTrack(ev.track);
       this.onMedia(this.#stream);

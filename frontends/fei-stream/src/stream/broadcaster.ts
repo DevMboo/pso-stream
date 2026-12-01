@@ -1,4 +1,5 @@
 import type { IceConfig, PeerView } from "../app/types";
+import type { Priority } from "./capture";
 import { profileOf, type QualityProfileId } from "./quality";
 import { newEpoch, type StreamSignaling } from "./signaling";
 
@@ -41,6 +42,7 @@ export class Broadcaster {
   readonly #peers = new Map<string, PeerEntry>();
   #stream: MediaStream | null = null;
   #profile: QualityProfileId;
+  #priority: Priority = "fluid";
   #statsTimer: number | undefined;
   #lastBytes = new Map<string, { bytes: number; at: number }>();
 
@@ -83,6 +85,12 @@ export class Broadcaster {
 
   async setProfile(profile: QualityProfileId): Promise<void> {
     this.#profile = profile;
+    for (const p of this.#peers.values()) await this.#applyEncoding(p.pc);
+  }
+
+  /** What the encoder protects when resources are short (frame rate by default). Applied to every connection at once. */
+  async setPriority(priority: Priority): Promise<void> {
+    this.#priority = priority;
     for (const p of this.#peers.values()) await this.#applyEncoding(p.pc);
   }
 
@@ -170,7 +178,9 @@ export class Broadcaster {
       if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
       params.encodings[0]!.maxBitrate = prof.videoBitrate;
       params.encodings[0]!.maxFramerate = prof.fps;
-      (params as RTCRtpSendParameters & { degradationPreference?: string }).degradationPreference = prof.fps >= 60 ? "maintain-framerate" : "maintain-resolution";
+      // fluid: under CPU or upload pressure the browser lowers the resolution and keeps the frame rate steady; sharp: the opposite
+      (params as RTCRtpSendParameters & { degradationPreference?: string }).degradationPreference =
+        this.#priority === "fluid" ? "maintain-framerate" : prof.fps >= 60 ? "balanced" : "maintain-resolution";
       try { await sender.setParameters(params); } catch { /* not supported before negotiation in some browsers: applied again later */ }
     }
   }

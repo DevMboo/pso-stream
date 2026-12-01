@@ -7,7 +7,7 @@ import { useStreamSession } from "../app/session";
 import type { AccessDecision, EndReason, JoinResult, MediaInfo, StreamSummary } from "../app/types";
 import { Avatar, ConfirmDialog, Spinner, Stat, StateBadge, StatePanel } from "../components/ui";
 import { Broadcaster, type BroadcastStats, type ViewerLink } from "../stream/broadcaster";
-import { applyProfile, browserSupport, captureDisplay, CaptureError, mediaInfoOf, snapshotJpeg, stopStream, watchAudioLevel } from "../stream/capture";
+import { applyProfile, browserSupport, captureDisplay, CaptureError, mediaInfoOf, snapshotJpeg, stopStream, tuneVideoTrack, watchAudioLevel, type Priority } from "../stream/capture";
 import { estimateUploadBps, profileOf, QUALITY_PROFILES, type QualityProfileId } from "../stream/quality";
 import { StreamSignaling, type SignalEvent } from "../stream/signaling";
 
@@ -39,6 +39,12 @@ const AUDIO_HELP: Record<MediaInfo["surface"], string> = {
 /** Seconds between two home-page previews (the server accepts at most one every 5 s). */
 const THUMBNAIL_EVERY_MS = 20_000;
 const THUMBNAIL_PREF = "pso-stream.thumbnail";
+
+const PRIORITY_PREF = "pso-stream.priority";
+
+function readPriorityPref(): Priority {
+  try { return localStorage.getItem(PRIORITY_PREF) === "sharp" ? "sharp" : "fluid"; } catch { return "fluid"; }
+}
 
 function readThumbnailPref(): boolean {
   try { return localStorage.getItem(THUMBNAIL_PREF) !== "off"; } catch { return true; }
@@ -76,6 +82,9 @@ export default function Broadcast() {
   const [audioMissing, setAudioMissing] = useState<MediaInfo["surface"] | null>(null);
   const [audioLevel, setAudioLevel] = useState(0);
   const [showThumb, setShowThumb] = useState(readThumbnailPref);
+  const [priority, setPriority] = useState<Priority>(readPriorityPref);
+  const priorityRef = useRef(priority);
+  priorityRef.current = priority;
   const pending = useRef<MediaStream | null>(null);
   const stopMeter = useRef<(() => void) | undefined>(undefined);
   const previewRef = useRef<HTMLVideoElement>(null);
@@ -113,7 +122,7 @@ export default function Broadcast() {
       onJoined: async (r: JoinResult) => {
         setStream(r.stream);
         const e = eng.current!;
-        if (!e.caster) e.caster = new Broadcaster(signaling, r.ice, profileRef.current, setViewers, setStats);
+        if (!e.caster) { e.caster = new Broadcaster(signaling, r.ice, profileRef.current, setViewers, setStats); void e.caster.setPriority(priorityRef.current); }
         else e.caster.setIce(r.ice);
         if (e.caster.stream) await goLive(); // rejoin after a reconnection while capturing
       },
@@ -248,7 +257,7 @@ export default function Broadcast() {
     setNotice(null);
     discardPending();
     try {
-      const media = await captureDisplay(profile, wantAudio);
+      const media = await captureDisplay(profile, wantAudio, priority);
       if (wantAudio && media.getAudioTracks().length === 0) {
         // audio is guaranteed by default: a capture without sound does not go on the air unless the broadcaster says so
         pending.current = media;
@@ -280,9 +289,18 @@ export default function Broadcast() {
     setProfile(p);
     const e = eng.current;
     if (!e?.caster?.stream) return;
-    await applyProfile(e.caster.stream, p);
+    await applyProfile(e.caster.stream, p, priority);
     await e.caster.setProfile(p);
     await e.signaling.send("stream.quality.changed", { profile: p, media: mediaInfoOf(e.caster.stream) });
+  }
+
+  async function changePriority(p: Priority) {
+    setPriority(p);
+    try { localStorage.setItem(PRIORITY_PREF, p); } catch { /* preference not kept */ }
+    const c = eng.current?.caster;
+    if (!c) return;
+    if (c.stream) tuneVideoTrack(c.stream, profile, p);
+    await c.setPriority(p);
   }
 
   async function toggleAudio() {
@@ -361,6 +379,13 @@ export default function Broadcast() {
               {QUALITY_PROFILES.map((p) => <option key={p.id} value={p.id}>{p.label}: {p.height}p {p.fps} FPS ({formatBitrate(p.videoBitrate)})</option>)}
             </select>
           </label>
+          <label className="flex items-center gap-2 text-sm" title="O que o navegador preserva quando o processador ou o upload não dão conta">
+            <span className="text-muted">Prioridade</span>
+            <select value={priority} onChange={(e) => void changePriority(e.target.value as Priority)} className="rounded-pso border border-line bg-surface-2 px-2 py-2 text-sm text-fg">
+              <option value="fluid">Fluidez (FPS estável)</option>
+              <option value="sharp">Nitidez (texto e código)</option>
+            </select>
+          </label>
           <button type="button" role="switch" aria-checked={audioShared} onClick={() => void toggleAudio()} disabled={capturing && !hasAudioTrack} className={`btn ${audioShared ? "btn-secondary" : "btn-ghost"}`} title={capturing && !hasAudioTrack ? "Esta fonte não tem áudio" : undefined}>
             <FiMusic aria-hidden="true" /> {capturing ? (hasAudioTrack ? (audioOn ? "Áudio ativado" : "Áudio desativado") : "Sem áudio na fonte") : wantAudio ? "Compartilhar áudio: sim" : "Compartilhar áudio: não"}
           </button>
@@ -379,7 +404,16 @@ export default function Broadcast() {
           <Stat icon={FiActivity} label="Enviando agora" value={stats && capturing ? `${formatBitrate(stats.sentBps)}${stats.width ? ` · ${stats.width}x${stats.height} ${Math.round(stats.fps)} FPS` : ""}` : "—"} />
           <Stat icon={FiWifi} label="Conexão" value={realtime === "connected" ? "Servidor conectado" : realtime === "reconnecting" ? "Reconectando ao servidor…" : "Conectando…"} />
         </div>
-        {stats?.limitation ? <p className="rounded-pso bg-warn/10 p-2 text-xs text-warn">Qualidade limitada pelo navegador ({stats.limitation === "cpu" ? "processador" : stats.limitation === "bandwidth" ? "banda de upload" : stats.limitation}). Considere um perfil menor.</p> : null}
+        {stats?.limitation ? (
+          <p className="rounded-pso bg-warn/10 p-2 text-xs text-warn">
+            {stats.limitation === "cpu"
+              ? `O processador está no limite: em P2P o navegador codifica uma cópia para cada espectador (${viewers.length || 1} agora).`
+              : stats.limitation === "bandwidth"
+                ? `O upload está no limite: cada espectador recebe a própria cópia (≈ ${formatBitrate(estimate)} no total).`
+                : `Qualidade limitada pelo navegador (${stats.limitation}).`}
+            {priority === "fluid" ? " A resolução é reduzida para manter o FPS." : " O FPS é reduzido para manter a nitidez."} Para estabilizar, escolha um perfil menor (por exemplo 720p).
+          </p>
+        ) : null}
         <p className="text-xs text-muted">Em P2P cada espectador recebe uma cópia: o upload cresce com o número de espectadores. Perfil atual: {profileOf(profile).label}, meta de {formatBitrate(profileOf(profile).videoBitrate)} por espectador (meta, não garantia).</p>
         <div className="card p-3">
           <h2 className="text-xs font-semibold uppercase tracking-wide text-muted">Assistindo</h2>

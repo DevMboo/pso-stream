@@ -57,3 +57,11 @@ test("media info reports what the capture really produces, bounded", () => {
   assert.deepEqual(mediaInfoOf(fakeStream({ width: 99999, displaySurface: "weird" }) as never), { width: 7680, height: 0, fps: 0, audio: false, surface: "unknown" });
   void g;
 });
+
+test("priority: a steady frame rate by default, sharp text only when asked", async () => {
+  setSecure(true);
+  setNav(async () => fakeStream({ width: 1280, height: 720, frameRate: 30, displaySurface: "monitor" }));
+  assert.equal(((await captureDisplay("720p30", false)) as any).getVideoTracks()[0].contentHint, "motion");
+  assert.equal(((await captureDisplay("720p30", false, "sharp")) as any).getVideoTracks()[0].contentHint, "detail");
+  assert.equal(((await captureDisplay("1080p60", false, "sharp")) as any).getVideoTracks()[0].contentHint, "motion");
+});
