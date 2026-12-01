@@ -213,3 +213,8 @@ pois a automação não pode clicar no seletor de tela do sistema.
 | Fica em "Conectando à transmissão" | P2P bloqueado entre as redes: configure TURN |
 | WebSocket recusado (403) | `APP_PUBLIC_URL` diferente do endereço aberto no navegador |
 | Anúncio ficou "ao vivo" após queda | é corrigido na próxima inicialização do bot (reconciliação) |
+
+## Licença
+
+[MIT](LICENSE) © 2026 DevMboo. Os pacotes do PSO Web Framework incluídos em `vendor/pso/` (`@pso/*`) são de terceiros e continuam
+sob a licença Apache-2.0 indicada em cada pacote.
