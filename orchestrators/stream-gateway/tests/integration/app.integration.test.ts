@@ -425,6 +425,19 @@ describe("PSO Stream integration", () => {
     assert.equal((await S["B"]!.get(`/streams/${otherId}/thumbnail`)).status, 200);
   });
 
+  test("diagnostic metrics: numbers only, role taken from the server, rate limited, logged", async () => {
+    const m = { role: "viewer", profile: "1080p60", priority: "fluid", surface: "monitor", captureFps: 16.2, requestedFps: 60, fps: 15.8, width: 1920, height: 1080, bitrateKbps: 5800, codec: "H264", encoder: "ExternalEncoder (MediaFoundationVideoEncodeAccelerator)", hardware: true, limitation: "none" };
+    assert.deepEqual(await fSock.send(`stream.${otherId}`, "stream.stats", m), { ok: true });
+    assert.deepEqual(await fSock.send(`stream.${otherId}`, "stream.stats", m), { ok: false, code: "too-frequent" });
+    await assert.rejects(fSock.send(`stream.${otherId}`, "stream.stats", { ...m, sdp: SDP_MARKER }), (e: { code: string }) => e.code === "PSO_CHANNEL_INVALID_PAYLOAD");
+    await assert.rejects(fSock.send(`stream.${otherId}`, "stream.stats", { ...m, encoder: "<script>" }), (e: { code: string }) => e.code === "PSO_CHANNEL_INVALID_PAYLOAD");
+    const line = logs.find((l) => l.includes('"stream stats"'))!;
+    const rec = JSON.parse(line) as Record<string, unknown>;
+    assert.equal(rec["role"], "broadcaster", "the role comes from the peer, not from the payload");
+    assert.equal(rec["captureFps"], 16.2);
+    assert.equal(rec["codec"], "H264");
+  });
+
   test("administrators can read the operational status; members cannot", async () => {
     assert.equal((await S["B"]!.get("/system/status")).status, 403);
     const st = await (await S["G"]!.get("/system/status")).json() as { streams: { active: number }; discord: { status: string }; realtime: { connections: number } };

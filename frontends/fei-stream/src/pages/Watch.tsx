@@ -142,6 +142,25 @@ export default function Watch() {
     };
   }, [id, start, navigate]);
 
+  // technical metrics for diagnostics, every 15 s while receiving (numbers only: no image, no SDP, no address)
+  const statsRef = useRef(stats);
+  statsRef.current = stats;
+  const receiving = link === "connected";
+  useEffect(() => {
+    if (!receiving) return;
+    const timer = setInterval(() => {
+      const st = statsRef.current;
+      const sig = engine.current?.signaling;
+      if (!st || !sig || st.width === 0) return;
+      sig.post("stream.stats", {
+        role: "viewer", fps: Math.round(Math.min(240, st.fps) * 10) / 10, width: st.width, height: st.height, bitrateKbps: Math.round(st.bitrateBps / 1000),
+        packetsLost: Math.min(1e9, st.packetsLost), framesDropped: Math.min(1e9, st.framesDropped), freezes: Math.min(1e6, st.freezes), jitterMs: Math.min(10000, st.jitterMs),
+        decoder: (st.decoder ?? "").replace(/[^A-Za-z0-9 ._()/,:+-]/g, "").slice(0, 64), relay: st.relay,
+      });
+    }, 15_000);
+    return () => clearInterval(timer);
+  }, [receiving]);
+
   useEffect(() => {
     const onFs = () => setFullscreen(document.fullscreenElement === stageRef.current);
     document.addEventListener("fullscreenchange", onFs);

@@ -193,6 +193,12 @@ test("a late viewer joins; both receive; the broadcaster sees two viewers", asyn
   await C.screenshot({ path: new URL("viewer-mobile.png", ART).pathname.replace(/^\/([A-Za-z]:)/, "$1") });
   const pcs = await pages.A.evaluate(() => window.__e2e.pcs.filter((p) => p.connectionState === "connected").length);
   assert.equal(pcs, 2, "one peer connection per viewer");
+  const enc = await pages.A.evaluate(() => window.__e2e.pcs.filter((p) => p.connectionState === "connected").map((p) => {
+    const s = p.getSenders().find((x) => x.track?.kind === "video"); const prm = s.getParameters();
+    return { maxBitrate: prm.encodings?.[0]?.maxBitrate ?? null, maxFramerate: prm.encodings?.[0]?.maxFramerate ?? null, degradation: prm.degradationPreference ?? null };
+  }));
+  note("encoder parameters", { enc });
+  assert.ok(enc.every((e) => e.maxBitrate > 0 && e.maxFramerate > 0 && e.degradation === "maintain-framerate"), "profile and priority reach every encoder");
 });
 
 test("home page: a small preview of the live stream (an image, never video); a closed voice channel hides stream and preview", async () => {

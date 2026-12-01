@@ -114,3 +114,72 @@ export class ThumbnailDto {
   @Required() @Nullable() @StringField() @MinLength(16) @MaxLength(THUMBNAIL_MAX_BASE64) @Pattern(/^[A-Za-z0-9+/]+={0,2}$/)
   jpeg!: string | null;
 }
+
+const IMPL = /^[A-Za-z0-9 ._()\/,:+-]*$/;
+
+/**
+ * Technical metrics a participant reports every 15 s for diagnostics (frame rates, resolution, bitrate, codec, losses). Numbers and
+ * short identifiers only: never an image, an SDP, an address or anything typed by a person. Logged by the server, never stored.
+ */
+@Dto()
+export class StreamStatsDto {
+  @Required() @OneOf("broadcaster", "viewer")
+  role!: string;
+
+  @Optional() @OneOf(...QUALITY_PROFILE_IDS)
+  profile?: string;
+
+  @Optional() @OneOf("fluid", "sharp")
+  priority?: string;
+
+  @Optional() @OneOf("monitor", "window", "browser", "unknown")
+  surface?: string;
+
+  @Optional() @NumberField() @Min(0) @Max(240)
+  captureFps?: number;
+
+  @Optional() @NumberField() @Min(0) @Max(240)
+  requestedFps?: number;
+
+  @Required() @NumberField() @Min(0) @Max(240)
+  fps!: number;
+
+  @Required() @IntegerField() @Min(0) @Max(7680)
+  width!: number;
+
+  @Required() @IntegerField() @Min(0) @Max(4320)
+  height!: number;
+
+  @Required() @IntegerField() @Min(0) @Max(1_000_000)
+  bitrateKbps!: number;
+
+  @Optional() @StringField() @MaxLength(16) @Pattern(/^[A-Za-z0-9]*$/)
+  codec?: string;
+
+  @Optional() @StringField() @MaxLength(64) @Pattern(IMPL)
+  encoder?: string;
+
+  @Optional() @Nullable() @BooleanField()
+  hardware?: boolean | null;
+
+  @Optional() @OneOf("none", "cpu", "bandwidth", "other")
+  limitation?: string;
+
+  @Optional() @IntegerField() @Min(0) @Max(1_000_000_000)
+  packetsLost?: number;
+
+  @Optional() @IntegerField() @Min(0) @Max(1_000_000_000)
+  framesDropped?: number;
+
+  @Optional() @IntegerField() @Min(0) @Max(1_000_000)
+  freezes?: number;
+
+  @Optional() @IntegerField() @Min(0) @Max(10_000)
+  jitterMs?: number;
+
+  @Optional() @StringField() @MaxLength(64) @Pattern(IMPL)
+  decoder?: string;
+
+  @Optional() @Nullable() @BooleanField()
+  relay?: boolean | null;
+}

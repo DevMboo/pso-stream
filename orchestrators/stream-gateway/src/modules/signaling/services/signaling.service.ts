@@ -63,6 +63,8 @@ export class SignalingService {
   readonly #peers = new Map<string, Peer>();
   /** `${sessionId}:${userId}:${role}` -> peer id */
   readonly #byIdentity = new Map<string, string>();
+  /** last metrics report per peer (rate limit: one every 10 s) */
+  readonly #lastStats = new Map<string, number>();
   #wired = false;
 
   constructor(private readonly streams: StreamsService, private readonly discord: DiscordService, private readonly publisher: ChannelPublisher) {
@@ -193,6 +195,22 @@ export class SignalingService {
     return this.streams.setThumbnail(sessionId, jpeg) ? { ok: true } : { ok: false, code: "too-frequent" };
   }
 
+  /**
+   * Diagnostics: logs the technical metrics of a participant (at most one report every 10 s per peer). The role and the identity come
+   * from the server's peer, never from the payload. Nothing is stored.
+   */
+  stats(sessionId: string, connectionId: string, m: object & { role?: string }): Result<object> {
+    const peer = this.#peerOf(sessionId, connectionId);
+    if (!peer) return { ok: false, code: "not-joined" };
+    const now = Date.now();
+    if (now - (this.#lastStats.get(peer.id) ?? 0) < 10_000) return { ok: false, code: "too-frequent" };
+    this.#lastStats.set(peer.id, now);
+    const { role: _role, ...metrics } = m;
+    void _role;
+    log("info", "stream stats", { streamId: sessionId, role: peer.role, user: peer.userId, ...metrics });
+    return { ok: true };
+  }
+
   // ------------------------------------------------------------------ leaving
   /** Explicit leave: removed at once, the counterpart is told. */
   leave(sessionId: string, connectionId: string): void {
@@ -283,6 +301,7 @@ export class SignalingService {
     if (peer.detachTimer) clearTimeout(peer.detachTimer);
     peer.detachTimer = undefined;
     this.#peers.delete(peer.id);
+    this.#lastStats.delete(peer.id);
     this.#byIdentity.delete(`${peer.sessionId}:${peer.userId}:${peer.role}`);
   }
 

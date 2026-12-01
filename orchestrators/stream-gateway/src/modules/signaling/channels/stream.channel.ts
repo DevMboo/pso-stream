@@ -3,7 +3,7 @@ import type { ChannelContext } from "@pso/channels";
 import { Scopes } from "@pso/http";
 import type { QualityProfileId } from "../../../shared/quality";
 import type { MediaInfo } from "../../sessions/domain/stream-session";
-import { AudioChangedDto, ThumbnailDto, IceCandidateDto, QualityChangedDto, RestartDto, SdpDto, SessionJoinDto, SessionLeaveDto, SessionReadyDto, type MediaInfoDto } from "../dto/signaling.dto";
+import { AudioChangedDto, StreamStatsDto, ThumbnailDto, IceCandidateDto, QualityChangedDto, RestartDto, SdpDto, SessionJoinDto, SessionLeaveDto, SessionReadyDto, type MediaInfoDto } from "../dto/signaling.dto";
 import { SignalingService, type SignalKind } from "../services/signaling.service";
 import { StreamAccess } from "./stream-access";
 
@@ -83,6 +83,11 @@ export class StreamChannel {
   @Scopes("stream:broadcast")
   async thumbnail(@Payload(ThumbnailDto) p: ThumbnailDto, @ChannelParam("sessionId") sessionId: string, @Context() ctx: ChannelContext) {
     return this.signaling.thumbnail(sessionId, ctx.connectionId, p.jpeg);
+  }
+
+  @OnEvent("stream.stats")
+  async stats(@Payload(StreamStatsDto) p: StreamStatsDto, @ChannelParam("sessionId") sessionId: string, @Context() ctx: ChannelContext) {
+    return this.signaling.stats(sessionId, ctx.connectionId, p);
   }
 
   @OnUnsubscribe()

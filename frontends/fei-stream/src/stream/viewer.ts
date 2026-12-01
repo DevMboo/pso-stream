@@ -13,6 +13,12 @@ export interface ViewStats {
   packetsLost: number;
   /** audio actually arriving from the broadcaster (bits/s); 0 when the stream has no sound */
   audioBps: number;
+  /** frames dropped by the decoder/renderer and video freezes since the start (smoothness diagnostics) */
+  framesDropped: number;
+  freezes: number;
+  /** network jitter (ms) and decoder implementation, when the browser tells them */
+  jitterMs: number;
+  decoder: string | null;
 }
 
 /**
@@ -123,11 +129,13 @@ export class Viewer {
     if (!pc || pc.connectionState !== "connected") return;
     const report = await pc.getStats().catch(() => undefined);
     if (!report) return;
-    let width = 0, height = 0, fps = 0, bytes = 0, lost = 0, audio = 0;
+    let width = 0, height = 0, fps = 0, bytes = 0, lost = 0, audio = 0, framesDropped = 0, freezes = 0, jitterMs = 0;
+    let decoder: string | null = null;
     let relay: boolean | null = null;
     report.forEach((s: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
       if (s.type === "inbound-rtp" && s.kind === "video") {
         width = s.frameWidth ?? 0; height = s.frameHeight ?? 0; fps = s.framesPerSecond ?? 0; bytes = s.bytesReceived ?? 0; lost = s.packetsLost ?? 0;
+        framesDropped = s.framesDropped ?? 0; freezes = s.freezeCount ?? 0; jitterMs = Math.round((s.jitter ?? 0) * 1000); decoder = s.decoderImplementation ?? null;
       }
       if (s.type === "inbound-rtp" && s.kind === "audio") audio = s.bytesReceived ?? 0;
       if (s.type === "transport" && s.selectedCandidatePairId) {
@@ -142,7 +150,7 @@ export class Viewer {
     const bitrateBps = dt ? ((bytes - this.#last!.bytes) * 8 * 1000) / dt : 0;
     const audioBps = dt ? ((audio - this.#last!.audio) * 8 * 1000) / dt : 0;
     this.#last = { bytes, audio, at: now };
-    this.onStats({ width, height, fps, bitrateBps: Math.max(0, Math.round(bitrateBps)), relay, packetsLost: lost, audioBps: Math.max(0, Math.round(audioBps)) });
+    this.onStats({ width, height, fps, bitrateBps: Math.max(0, Math.round(bitrateBps)), relay, packetsLost: lost, audioBps: Math.max(0, Math.round(audioBps)), framesDropped, freezes, jitterMs, decoder });
   }
 
   #closePc(): void {

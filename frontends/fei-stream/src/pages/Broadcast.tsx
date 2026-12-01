@@ -42,6 +42,8 @@ const THUMBNAIL_PREF = "pso-stream.thumbnail";
 
 const PRIORITY_PREF = "pso-stream.priority";
 
+const round1 = (n: number): number => Math.round(Math.max(0, Math.min(240, n)) * 10) / 10;
+
 function readPriorityPref(): Priority {
   try { return localStorage.getItem(PRIORITY_PREF) === "sharp" ? "sharp" : "fluid"; } catch { return "fluid"; }
 }
@@ -205,6 +207,26 @@ export default function Broadcast() {
     const timer = setInterval(() => void send(), THUMBNAIL_EVERY_MS);
     return () => { stopped = true; clearTimeout(first); clearInterval(timer); };
   }, [onAir, showThumb]);
+
+  // technical metrics for diagnostics, every 15 s while live (numbers only: no image, no SDP, no address)
+  const statsRef = useRef(stats);
+  statsRef.current = stats;
+  useEffect(() => {
+    if (!onAir) return;
+    const timer = setInterval(() => {
+      const e = eng.current;
+      const st = statsRef.current;
+      const s = e?.caster?.stream;
+      if (!e || !st || !s) return;
+      const set = s.getVideoTracks()[0]?.getSettings() ?? {};
+      e.signaling.post("stream.stats", {
+        role: "broadcaster", profile: profileRef.current, priority: priorityRef.current, surface: mediaInfoOf(s).surface,
+        captureFps: round1(st.captureFps), requestedFps: round1(set.frameRate ?? 0), fps: round1(st.fps), width: st.width, height: st.height,
+        bitrateKbps: Math.round(st.sentBps / 1000), codec: (st.codec ?? "").replace(/[^A-Za-z0-9]/g, "").slice(0, 16), encoder: (st.encoder ?? "").replace(/[^A-Za-z0-9 ._()/,:+-]/g, "").slice(0, 64), hardware: st.hardware, limitation: ["cpu", "bandwidth", "other"].includes(st.limitation ?? "") ? st.limitation : "none",
+      });
+    }, 15_000);
+    return () => clearInterval(timer);
+  }, [onAir]);
 
   async function toggleThumb() {
     const next = !showThumb;
