@@ -58,3 +58,66 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker build -t pso-stream-gateway:ci orchestrators/stream-gateway
       - run: docker build -t pso-stream-web:ci frontends/fei-stream
+
+  e2e:
+    name: E2E WebRTC (Chrome, real media transport, TURN relay)
+    runs-on: ubuntu-24.04
+    needs: [orchestrator, fei]
+    timeout-minutes: 15
+    env:
+      CHROME_PATH: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            orchestrators/stream-gateway/package-lock.json
+            frontends/fei-stream/package-lock.json
+            tests/e2e/package-lock.json
+
+      - name: Build the orchestrator
+        working-directory: orchestrators/stream-gateway
+        run: npm ci && npm run build
+
+      - name: Build the production FEI (Rspack) for the E2E stack
+        working-directory: frontends/fei-stream
+        run: |
+          npm ci
+          npx pso-frontend generate
+          npm run build
+          rm -rf ../../tests/e2e/fei-dist
+          cp -r dist ../../tests/e2e/fei-dist
+          cp deploy/site/pso-runtime-config.json ../../tests/e2e/fei-dist/
+
+      - name: Start coturn (authenticated relay, random secret for this run)
+        run: |
+          SECRET=$(openssl rand -hex 24)
+          IP=$(hostname -I | awk '{print $1}')
+          echo "::add-mask::$SECRET"
+          echo "E2E_TURN_SECRET=$SECRET" >> "$GITHUB_ENV"
+          echo "E2E_TURN_URL=turn:$IP:3478?transport=udp" >> "$GITHUB_ENV"
+          docker run -d --name coturn --network host coturn/coturn:4.7.0-alpine -n \
+            --listening-ip="$IP" --relay-ip="$IP" --listening-port=3478 --min-port=49160 --max-port=49200 \
+            --use-auth-secret --static-auth-secret="$SECRET" --realm=pso-stream-ci \
+            --fingerprint --no-cli --no-tls --no-dtls --log-file=stdout
+          sleep 2
+
+      - name: Run E2E tests
+        working-directory: tests/e2e
+        run: |
+          npm ci
+          node --test --test-force-exit --test-concurrency=1 e2e.test.mjs turn.test.mjs
+
+      - name: coturn log (relay evidence)
+        if: always()
+        run: docker logs coturn 2>&1 | grep -E "ALLOCATE|CHANNEL_BIND|CREATE_PERMISSION" | tail -20 || true
+
+      - name: Upload screenshots and report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-artifacts
+          path: tests/e2e/artifacts/
+          if-no-files-found: ignore

@@ -1,5 +1,5 @@
 /**
- * TURN relay test (opt-in: E2E_TURN_SECRET and a local coturn on 127.0.0.1:3478, see README "Testes").
+ * TURN relay test (opt-in: E2E_TURN_SECRET, a coturn reachable at E2E_TURN_URL (default turn:127.0.0.1:3478); CI starts one).
  * The orchestrator issues temporary TURN credentials (coturn use-auth-secret); the VIEWER's browser is forced to relay-only in this
  * test (iceTransportPolicy "relay", test override), so its media can only arrive through the TURN server. Synthetic source, as in
  * e2e.test.mjs.
@@ -30,9 +30,9 @@ const SOURCE = () => {
 
 before(async () => {
   if (!SECRET) return;
-  stack = await startStack({ WEBRTC_TURN_URLS: "turn:127.0.0.1:3478?transport=udp", WEBRTC_TURN_SHARED_SECRET: SECRET });
+  stack = await startStack({ WEBRTC_TURN_URLS: process.env.E2E_TURN_URL ?? "turn:127.0.0.1:3478?transport=udp", WEBRTC_TURN_SHARED_SECRET: SECRET });
   stack.user(1); stack.user(2);
-  browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--autoplay-policy=no-user-gesture-required", "--disable-features=WebRtcHideLocalIpsWithMdns"] });
+  browser = await puppeteer.launch({ executablePath: CHROME, headless: true, args: ["--autoplay-policy=no-user-gesture-required", "--disable-features=WebRtcHideLocalIpsWithMdns", ...(process.env.CI ? ["--no-sandbox"] : [])] });
 });
 after(async () => { await browser?.close(); await stack?.stop(); });
 

@@ -11,6 +11,8 @@ import puppeteer from "puppeteer-core";
 import { startStack } from "./stack.mjs";
 
 const CHROME = process.env.CHROME_PATH ?? "C:/Program Files/Google/Chrome/Application/chrome.exe";
+// GitHub-hosted Ubuntu restricts the user namespaces Chrome's sandbox needs: disabled only in CI, for these test pages
+const CI_ARGS = process.env.CI ? ["--no-sandbox"] : [];
 const ART = new URL("./artifacts/", import.meta.url);
 mkdirSync(ART, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -103,7 +105,7 @@ before(async () => {
   browser = await puppeteer.launch({
     executablePath: CHROME,
     headless: true,
-    args: ["--autoplay-policy=no-user-gesture-required", "--disable-features=WebRtcHideLocalIpsWithMdns", "--no-first-run", "--no-default-browser-check"],
+    args: ["--autoplay-policy=no-user-gesture-required", "--disable-features=WebRtcHideLocalIpsWithMdns", "--no-first-run", "--no-default-browser-check", ...CI_ARGS],
   });
   note("stack started", { publicUrl: stack.publicUrl, chrome: await browser.version() });
 });
