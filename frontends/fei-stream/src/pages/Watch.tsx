@@ -45,6 +45,8 @@ export default function Watch() {
   const [volume, setVolume] = useState(1);
   const [fullscreen, setFullscreen] = useState(false);
   const [hasAudio, setHasAudio] = useState(false);
+  const [broadcasterAudio, setBroadcasterAudio] = useState<boolean | null>(null);
+  const userMuted = useRef(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const engine = useRef<{ signaling: StreamSignaling; viewer: Viewer | null } | null>(null);
@@ -54,6 +56,9 @@ export default function Watch() {
     if (!v) return;
     if (v.srcObject !== media) v.srcObject = media;
     setHasAudio(media.getAudioTracks().length > 0);
+    // called again when the audio track arrives: the browser may refuse audible playback without a click on this page
+    if (v.muted && userMuted.current) { void v.play().catch(() => undefined); return; }
+    v.muted = false;
     v.play().then(() => setNeedsClick(false)).catch(() => {
       // autoplay with sound was blocked: play muted and ask for one click to turn the sound on
       v.muted = true;
@@ -68,6 +73,7 @@ export default function Watch() {
       onJoined: (r: JoinResult) => {
         setStream(r.stream);
         setViewerCount(r.stream.viewerCount);
+        if (r.stream.media) setBroadcasterAudio(r.stream.media.audio);
         const st = engine.current!;
         if (!st.viewer) st.viewer = new Viewer(signaling, r.ice, attach, setLink, setStats);
         else st.viewer.setIce(r.ice);
@@ -80,7 +86,8 @@ export default function Watch() {
         else if (e.type === "session.state") setStream((s) => (s ? { ...s, state: e.payload.state } : s));
         else if (e.type === "session.started") setStream(e.payload.stream);
         else if (e.type === "presence.updated") setViewerCount(e.payload.viewerCount);
-        else if (e.type === "stream.quality.changed") setStream((s) => (s ? { ...s, profile: e.payload.profile, media: e.payload.media } : s));
+        else if (e.type === "stream.quality.changed") { setStream((s) => (s ? { ...s, profile: e.payload.profile, media: e.payload.media } : s)); if (e.payload.media) setBroadcasterAudio(!!e.payload.media.audio); }
+        else if (e.type === "stream.audio.changed") setBroadcasterAudio(!!e.payload.enabled);
       },
       onPeerEvent: (e: SignalEvent) => {
         const v = engine.current?.viewer;
@@ -147,6 +154,7 @@ export default function Watch() {
     const v = videoRef.current;
     if (!v) return;
     v.muted = !v.muted;
+    userMuted.current = v.muted;
     setMuted(v.muted);
     setNeedsClick(false);
     if (!v.muted) void v.play().catch(() => undefined);
@@ -185,6 +193,12 @@ export default function Watch() {
 
   const reconnecting = stream?.state === "RECONNECTING" || link === "waiting" || link === "disconnected" || realtime === "reconnecting";
   const connecting = phase.kind === "connecting" || link === "new" || link === "connecting";
+  const audioState = broadcasterAudio === false
+    ? { text: "Transmissão sem áudio", tone: "text-warn" }
+    : !hasAudio ? { text: "Aguardando áudio", tone: "text-muted" }
+    : muted ? { text: "Som desativado", tone: "text-warn" }
+    : stats && stats.audioBps > 2000 ? { text: "Áudio recebido", tone: "text-ok" }
+    : { text: "Áudio conectado", tone: "text-muted" };
   const quality = stats && stats.width > 0 ? `${stats.width}x${stats.height} · ${Math.round(stats.fps)} FPS` : null;
 
   return (
@@ -199,8 +213,10 @@ export default function Watch() {
             </div>
           </div>
         ) : null}
-        {needsClick && !connecting ? (
-          <button type="button" className="btn btn-primary absolute bottom-20 left-1/2 -translate-x-1/2" onClick={toggleMute}><FiVolume2 aria-hidden="true" /> Ativar som</button>
+        {needsClick && hasAudio ? (
+          <button type="button" onClick={toggleMute} className="absolute inset-0 z-10 grid place-items-center bg-black/40" aria-label="Ativar o som da transmissão">
+            <span className="btn btn-primary px-6 py-3 text-base shadow-lg"><FiVolume2 className="h-5 w-5" aria-hidden="true" /> Clique para ativar o som</span>
+          </button>
         ) : null}
         <div className="absolute inset-x-0 bottom-0 flex flex-wrap items-center gap-2 bg-gradient-to-t from-black/90 to-transparent px-3 pb-3 pt-10 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100 md:focus-within:opacity-100">
           <button type="button" className="icon-btn" onClick={toggleMute} aria-label={muted ? "Ativar som" : "Silenciar"} aria-pressed={muted} disabled={!hasAudio}>{muted || !hasAudio ? <FiVolumeX aria-hidden="true" /> : <FiVolume2 aria-hidden="true" />}</button>
@@ -221,6 +237,7 @@ export default function Watch() {
         {stream ? <StateBadge state={stream.state} /> : null}
         <span className="flex items-center gap-1.5 text-sm text-muted" title="Espectadores"><FiUsers className="h-4 w-4" aria-hidden="true" />{viewerCount ?? stream?.viewerCount ?? 0}</span>
         <span className="hidden text-xs text-muted sm:inline" aria-label="Qualidade recebida">{quality ?? "Qualidade: aguardando"}</span>
+        <span className={`flex items-center gap-1 text-xs ${audioState.tone}`} aria-label="Áudio"><FiVolume2 className="h-3.5 w-3.5" aria-hidden="true" />{audioState.text}</span>
         <span className="hidden text-xs text-muted md:inline" aria-label="Conexão">{link === "connected" ? (stats?.relay ? "Conexão via TURN" : "Conexão direta (P2P)") : "Conectando"}</span>
         <button type="button" className="btn btn-secondary" onClick={() => void leave()}><FiLogOut aria-hidden="true" /> Sair da transmissão</button>
       </div>

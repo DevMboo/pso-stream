@@ -21,7 +21,7 @@ const note = (step, data) => { report.steps.push({ step, ...data }); console.log
 
 /** Injected before any page script: a synthetic display source and bookkeeping of peer connections. TEST ONLY. */
 const SYNTHETIC_SOURCE = () => {
-  const e2e = (window.__e2e = { color: "#e03131", denyNext: false, tracks: [], pcs: [] });
+  const e2e = (window.__e2e = { color: "#e03131", denyNext: false, noAudio: false, tracks: [], pcs: [] });
   const RPC = window.RTCPeerConnection;
   const Wrapped = function (...a) { const pc = new RPC(...a); e2e.pcs.push(pc); return pc; };
   Wrapped.prototype = RPC.prototype;
@@ -39,7 +39,7 @@ const SYNTHETIC_SOURCE = () => {
     draw();
     const timer = setInterval(draw, 33);
     const stream = canvas.captureStream(30);
-    if (c && c.audio) {
+    if (c && c.audio && !e2e.noAudio) {
       const ac = new AudioContext();
       const osc = ac.createOscillator();
       const dst = ac.createMediaStreamDestination();
@@ -147,7 +147,15 @@ test("broadcaster: /stream link, permission denied then granted, preview, LIVE a
   await clickText(A, "Escolher tela");
   await A.waitForFunction(() => document.body.innerText.includes("permissão foi negada"), { timeout: 10000 });
   note("permission denied handled", { message: "shown" });
+  // a capture WITHOUT audio does not go on the air: the page explains what to tick and offers to pick again
+  await A.evaluate(() => { window.__e2e.noAudio = true; });
   await clickText(A, "Escolher tela");
+  await A.waitForFunction(() => document.body.innerText.includes("A captura veio sem áudio"), { timeout: 10000 });
+  assert.equal(stack.bot.sent.length, 0, "nothing announced for a capture without audio");
+  assert.equal(await A.evaluate(() => window.__e2e.tracks.at(-1).readyState), "live", "the silent capture is kept until the broadcaster decides");
+  await A.evaluate(() => { window.__e2e.noAudio = false; });
+  await clickText(A, "Escolher novamente com áudio");
+  note("capture without audio blocked", { then: "picked again with audio" });
   await A.waitForFunction(() => /ao vivo/i.test(document.body.innerText), { timeout: 15000 });
   await A.waitForFunction(() => document.querySelector("video")?.videoWidth > 0, { timeout: 10000 });
   const preview = await A.evaluate(() => { const v = document.querySelector("video"); return { w: v.videoWidth, h: v.videoHeight }; });
@@ -163,6 +171,11 @@ test("one viewer receives real audio and video", async () => {
   await signIn(B, `/watch/${streamId}`);
   const s = await expectFlowing(B, "viewer B", isRed);
   assert.equal(s.audio, 1, "the source audio track is received");
+  await B.waitForFunction(() => document.body.innerText.includes("Áudio recebido"), { timeout: 10000 });
+  const unmuted = await B.evaluate(() => { const v = document.querySelector("video"); return !v.muted && v.volume > 0 && !v.paused; });
+  assert.ok(unmuted, "the viewer's player plays the audio (not muted, not paused)");
+  await pages.A.waitForFunction(() => document.body.innerText.includes("som detectado"), { timeout: 10000 });
+  note("audio end to end", { broadcasterMeter: "som detectado", viewer: "Áudio recebido", playing: unmuted });
   await B.waitForFunction(() => /\d+x\d+ · \d+ FPS/.test(document.body.innerText), { timeout: 10000 });
   note("viewer B quality label", { label: await B.evaluate(() => document.body.innerText.match(/\d+x\d+ · \d+ FPS/)?.[0]) });
   await B.screenshot({ path: new URL("viewer.png", ART).pathname.replace(/^\/([A-Za-z]:)/, "$1") });

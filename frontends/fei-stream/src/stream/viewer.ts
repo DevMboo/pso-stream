@@ -8,6 +8,8 @@ export interface ViewStats {
   bitrateBps: number;
   relay: boolean | null;
   packetsLost: number;
+  /** audio actually arriving from the broadcaster (bits/s); 0 when the stream has no sound */
+  audioBps: number;
 }
 
 /**
@@ -23,7 +25,7 @@ export class Viewer {
   #restartTimer: number | undefined;
   #restarts = 0;
   #statsTimer: number | undefined;
-  #last: { bytes: number; at: number } | null = null;
+  #last: { bytes: number; audio: number; at: number } | null = null;
   #stream = new MediaStream();
 
   private readonly signaling: StreamSignaling;
@@ -115,12 +117,13 @@ export class Viewer {
     if (!pc || pc.connectionState !== "connected") return;
     const report = await pc.getStats().catch(() => undefined);
     if (!report) return;
-    let width = 0, height = 0, fps = 0, bytes = 0, lost = 0;
+    let width = 0, height = 0, fps = 0, bytes = 0, lost = 0, audio = 0;
     let relay: boolean | null = null;
     report.forEach((s: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
       if (s.type === "inbound-rtp" && s.kind === "video") {
         width = s.frameWidth ?? 0; height = s.frameHeight ?? 0; fps = s.framesPerSecond ?? 0; bytes = s.bytesReceived ?? 0; lost = s.packetsLost ?? 0;
       }
+      if (s.type === "inbound-rtp" && s.kind === "audio") audio = s.bytesReceived ?? 0;
       if (s.type === "transport" && s.selectedCandidatePairId) {
         const pair: any = report.get(s.selectedCandidatePairId); // eslint-disable-line @typescript-eslint/no-explicit-any
         const local: any = pair ? report.get(pair.localCandidateId) : undefined; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -129,9 +132,11 @@ export class Viewer {
       }
     });
     const now = performance.now();
-    const bitrateBps = this.#last && now > this.#last.at ? ((bytes - this.#last.bytes) * 8 * 1000) / (now - this.#last.at) : 0;
-    this.#last = { bytes, at: now };
-    this.onStats({ width, height, fps, bitrateBps: Math.max(0, Math.round(bitrateBps)), relay, packetsLost: lost });
+    const dt = this.#last && now > this.#last.at ? now - this.#last.at : 0;
+    const bitrateBps = dt ? ((bytes - this.#last!.bytes) * 8 * 1000) / dt : 0;
+    const audioBps = dt ? ((audio - this.#last!.audio) * 8 * 1000) / dt : 0;
+    this.#last = { bytes, audio, at: now };
+    this.onStats({ width, height, fps, bitrateBps: Math.max(0, Math.round(bitrateBps)), relay, packetsLost: lost, audioBps: Math.max(0, Math.round(audioBps)) });
   }
 
   #closePc(): void {

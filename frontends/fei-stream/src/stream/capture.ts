@@ -34,9 +34,10 @@ export function displayConstraints(profileId: QualityProfileId, audio: boolean):
   return {
     video: { width: { ideal: p.width, max: p.width }, height: { ideal: p.height, max: p.height }, frameRate: { ideal: p.fps, max: p.fps } },
     // the audio of the SOURCE the user picks (tab or system), never the microphone; processing off so music and games sound right
-    audio: audio ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : false,
-    // Chromium hints (ignored elsewhere): offer every kind of surface, allow switching the shared tab, exclude this page itself
-    ...({ selfBrowserSurface: "exclude", surfaceSwitching: "include", systemAudio: audio ? "include" : "exclude", monitorTypeSurfaces: "include" } as object),
+    audio: audio ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false, suppressLocalAudioPlayback: false } : false,
+    // Chromium hints (ignored elsewhere): offer every kind of surface, allow switching the shared tab, exclude this page itself,
+    // pre-check the audio options of the picker (tab audio, system audio, and window audio where the browser supports it)
+    ...({ selfBrowserSurface: "exclude", surfaceSwitching: "include", monitorTypeSurfaces: "include", systemAudio: audio ? "include" : "exclude", windowAudio: audio ? "system" : "exclude" } as object),
   } as DisplayMediaStreamOptions;
 }
 
@@ -99,6 +100,28 @@ export function mediaInfoOf(stream: MediaStream): MediaInfo {
     audio: stream.getAudioTracks().some((t) => t.readyState === "live" && t.enabled),
     surface,
   };
+}
+
+/**
+ * Audio level of a captured stream (0..1), sampled every 250 ms (no render loop). Lets the broadcaster see that sound is really
+ * being sent. Reading the level never changes what is transmitted. Returns the stop function.
+ */
+export function watchAudioLevel(stream: MediaStream, onLevel: (level: number) => void): () => void {
+  const track = stream.getAudioTracks()[0];
+  if (!track || typeof AudioContext !== "function") return () => undefined;
+  const ctx = new AudioContext();
+  const src = ctx.createMediaStreamSource(new MediaStream([track]));
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 512;
+  src.connect(analyser);
+  const buf = new Float32Array(analyser.fftSize);
+  const timer = window.setInterval(() => {
+    analyser.getFloatTimeDomainData(buf);
+    let sum = 0;
+    for (const v of buf) sum += v * v;
+    onLevel(Math.min(1, Math.sqrt(sum / buf.length) * 4));
+  }, 250);
+  return () => { clearInterval(timer); src.disconnect(); void ctx.close().catch(() => undefined); };
 }
 
 export function stopStream(stream: MediaStream | null | undefined): void {

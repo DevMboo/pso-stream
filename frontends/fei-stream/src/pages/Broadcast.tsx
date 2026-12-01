@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
-import { FiActivity, FiAlertTriangle, FiClock, FiLock, FiMonitor, FiMusic, FiRefreshCw, FiSquare, FiUploadCloud, FiUsers, FiWifi, FiXCircle } from "react-icons/fi";
+import { FiActivity, FiAlertTriangle, FiClock, FiVolume2, FiLock, FiMonitor, FiMusic, FiRefreshCw, FiSquare, FiUploadCloud, FiUsers, FiWifi, FiXCircle } from "react-icons/fi";
 import { api, errorCode } from "../app/api";
 import { END_REASON_LABEL, formatBitrate, formatElapsed } from "../app/format";
 import { useStreamSession } from "../app/session";
-import type { AccessDecision, EndReason, JoinResult, StreamSummary } from "../app/types";
+import type { AccessDecision, EndReason, JoinResult, MediaInfo, StreamSummary } from "../app/types";
 import { Avatar, ConfirmDialog, Spinner, Stat, StateBadge, StatePanel } from "../components/ui";
 import { Broadcaster, type BroadcastStats, type ViewerLink } from "../stream/broadcaster";
-import { applyProfile, browserSupport, captureDisplay, CaptureError, mediaInfoOf } from "../stream/capture";
+import { applyProfile, browserSupport, captureDisplay, CaptureError, mediaInfoOf, stopStream, watchAudioLevel } from "../stream/capture";
 import { estimateUploadBps, profileOf, QUALITY_PROFILES, type QualityProfileId } from "../stream/quality";
 import { StreamSignaling, type SignalEvent } from "../stream/signaling";
 
@@ -26,6 +26,14 @@ const CAPTURE_ERRORS: Record<string, string> = {
   insecure: "O compartilhamento de tela exige HTTPS. Peça ao administrador para configurar o endereço seguro do PSO Stream.",
   aborted: "O navegador interrompeu a captura. Tente novamente.",
   unknown: "Não foi possível iniciar a captura. Tente novamente.",
+};
+
+/** What to tick in the browser's picker to get sound, by the kind of source that was chosen. */
+const AUDIO_HELP: Record<MediaInfo["surface"], string> = {
+  browser: "Você escolheu uma aba, mas a opção de áudio não estava marcada. Escolha novamente e marque “Compartilhar áudio da guia” (Share tab audio) antes de clicar em Compartilhar.",
+  monitor: "Você escolheu a tela inteira sem o áudio do sistema. Escolha novamente e marque “Compartilhar também o áudio do sistema” (Windows e ChromeOS). No macOS e no Linux o navegador não captura o áudio da tela inteira: escolha a aba que toca o som.",
+  window: "O navegador não captura o áudio de uma janela. Escolha novamente a “Tela inteira” marcando “Compartilhar também o áudio do sistema”, ou a aba que toca o som marcando “Compartilhar áudio da guia”.",
+  unknown: "O navegador não entregou áudio para esta fonte. Escolha novamente uma aba (marcando “Compartilhar áudio da guia”) ou a tela inteira (marcando “Compartilhar também o áudio do sistema”). Use Chrome ou Edge no computador.",
 };
 
 const CLAIM_ERRORS: Record<string, { title: string; text: string }> = {
@@ -57,6 +65,10 @@ export default function Broadcast() {
   const [realtime, setRealtime] = useState("idle");
   const [confirmEnd, setConfirmEnd] = useState(false);
   const [now, setNow] = useState(Date.now());
+  const [audioMissing, setAudioMissing] = useState<MediaInfo["surface"] | null>(null);
+  const [audioLevel, setAudioLevel] = useState(0);
+  const pending = useRef<MediaStream | null>(null);
+  const stopMeter = useRef<(() => void) | undefined>(undefined);
   const previewRef = useRef<HTMLVideoElement>(null);
   const eng = useRef<{ signaling: StreamSignaling; caster: Broadcaster | null } | null>(null);
   const profileRef = useRef(profile);
@@ -69,6 +81,10 @@ export default function Broadcast() {
     eng.current = null;
     e?.caster?.close();
     await e?.signaling.stop(leave);
+    stopMeter.current?.();
+    stopMeter.current = undefined;
+    stopStream(pending.current);
+    pending.current = null;
     setCapturing(false);
     if (previewRef.current) previewRef.current.srcObject = null;
   }, []);
@@ -170,31 +186,61 @@ export default function Broadcast() {
     setPhase({ kind: "ended", reason: "broadcaster" });
   }, [id, teardown]);
 
+  /** Puts a capture on the air (first time) or swaps the source (already live). */
+  async function useMedia(media: MediaStream) {
+    const e = eng.current;
+    if (!e?.caster) { stopStream(media); return; }
+    const wasLive = !!e.caster.stream;
+    const audioTrack = media.getAudioTracks()[0];
+    setHasAudioTrack(!!audioTrack);
+    setAudioOn(!!audioTrack);
+    setNotice(audioTrack ? null : "Transmitindo sem áudio, por sua escolha.");
+    // the browser's own "stop sharing" button ends the stream
+    media.getVideoTracks()[0]?.addEventListener("ended", () => { if (eng.current?.caster?.stream === media) void endStream(); });
+    await e.caster.setStream(media);
+    stopMeter.current?.();
+    stopMeter.current = audioTrack ? watchAudioLevel(media, setAudioLevel) : undefined;
+    if (!audioTrack) setAudioLevel(0);
+    if (previewRef.current) { previewRef.current.srcObject = media; void previewRef.current.play().catch(() => undefined); }
+    setCapturing(true);
+    if (wasLive) await e.signaling.send("stream.quality.changed", { profile, media: mediaInfoOf(media) });
+    else await goLive();
+  }
+
   async function pick() {
     const e = eng.current;
     if (!e?.caster) { setCaptureError("Ainda conectando ao servidor. Aguarde um instante."); return; }
     setPicking(true);
     setCaptureError(null);
     setNotice(null);
+    discardPending();
     try {
       const media = await captureDisplay(profile, wantAudio);
-      const wasLive = !!e.caster.stream;
-      const audioTrack = media.getAudioTracks()[0];
-      setHasAudioTrack(!!audioTrack);
-      setAudioOn(!!audioTrack);
-      if (wantAudio && !audioTrack) setNotice("O navegador não forneceu áudio para esta fonte. A transmissão seguirá somente com vídeo. Para compartilhar áudio, escolha uma aba (Chrome/Edge) ou a tela inteira com a opção de áudio do sistema, quando disponível.");
-      // the browser's own "stop sharing" button ends the stream
-      media.getVideoTracks()[0]?.addEventListener("ended", () => { if (eng.current?.caster?.stream === media) void endStream(); });
-      await e.caster.setStream(media);
-      if (previewRef.current) { previewRef.current.srcObject = media; void previewRef.current.play().catch(() => undefined); }
-      setCapturing(true);
-      if (wasLive) await e.signaling.send("stream.quality.changed", { profile, media: mediaInfoOf(media) });
-      else await goLive();
+      if (wantAudio && media.getAudioTracks().length === 0) {
+        // audio is guaranteed by default: a capture without sound does not go on the air unless the broadcaster says so
+        pending.current = media;
+        setAudioMissing(mediaInfoOf(media).surface);
+        return;
+      }
+      await useMedia(media);
     } catch (err) {
       setCaptureError(CAPTURE_ERRORS[err instanceof CaptureError ? err.kind : "unknown"]!);
     } finally {
       setPicking(false);
     }
+  }
+
+  function discardPending() {
+    stopStream(pending.current);
+    pending.current = null;
+    setAudioMissing(null);
+  }
+
+  async function goWithoutAudio() {
+    const media = pending.current;
+    pending.current = null;
+    setAudioMissing(null);
+    if (media) await useMedia(media);
   }
 
   async function changeProfile(p: QualityProfileId) {
@@ -254,6 +300,26 @@ export default function Broadcast() {
         </div>
         {captureError ? <p role="alert" className="mt-3 rounded-pso border border-bad/40 bg-bad/10 p-3 text-sm">{captureError}</p> : null}
         {notice ? <p role="status" className="mt-3 rounded-pso border border-warn/40 bg-warn/10 p-3 text-sm">{notice}</p> : null}
+        {audioMissing ? (
+          <div role="alert" className="mt-3 rounded-pso border border-bad/50 bg-bad/10 p-4">
+            <p className="flex items-center gap-2 font-semibold"><FiVolume2 aria-hidden="true" /> A captura veio sem áudio</p>
+            <p className="mt-1 text-sm">{AUDIO_HELP[audioMissing]}</p>
+            <div className="mt-3 flex flex-wrap gap-3">
+              <button type="button" className="btn btn-primary" onClick={() => void pick()} disabled={picking}><FiMonitor aria-hidden="true" /> Escolher novamente com áudio</button>
+              <button type="button" className="btn btn-ghost" onClick={() => void goWithoutAudio()}>Transmitir sem áudio</button>
+            </div>
+          </div>
+        ) : null}
+        {capturing && hasAudioTrack ? (
+          <div className="mt-3 flex items-center gap-3 text-sm" aria-live="off">
+            <FiVolume2 className="text-muted" aria-hidden="true" />
+            <span className="text-muted">Sinal de áudio</span>
+            <span className="h-2 w-40 overflow-hidden rounded bg-surface-2" role="meter" aria-label="Nível do áudio transmitido" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(audioLevel * 100)}>
+              <span className="block h-full bg-ok transition-[width] duration-200" style={{ width: `${Math.round((audioOn ? audioLevel : 0) * 100)}%` }} />
+            </span>
+            <span className="text-xs text-muted">{!audioOn ? "desativado" : audioLevel > 0.02 ? "som detectado" : "silêncio (toque algo para testar)"}</span>
+          </div>
+        ) : null}
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <button type="button" className="btn btn-primary" onClick={() => void pick()} disabled={picking || realtime !== "connected" || !eng.current?.caster}><FiMonitor aria-hidden="true" /> {picking ? "Aguardando o navegador…" : capturing ? "Trocar fonte" : "Escolher tela"}</button>
           <label className="flex items-center gap-2 text-sm">
@@ -267,7 +333,7 @@ export default function Broadcast() {
           </button>
           <button type="button" className="btn btn-danger ml-auto" onClick={() => (capturing || live ? setConfirmEnd(true) : void endStream())}><FiSquare aria-hidden="true" /> Encerrar transmissão</button>
         </div>
-        <p className="mt-3 text-xs text-muted">O áudio compartilhado é o da fonte escolhida (nunca o microfone). O suporte depende do navegador e do sistema: abas no Chrome/Edge costumam ter áudio; janelas normalmente não.</p>
+        <p className="mt-3 text-xs text-muted">Para transmitir com som, marque a opção de áudio na janela do navegador: “Compartilhar áudio da guia” para uma aba, ou “Compartilhar também o áudio do sistema” para a tela inteira (Windows). Janelas não têm áudio. O áudio é o da fonte escolhida, nunca o microfone.</p>
       </section>
 
       <aside className="flex flex-col gap-3">

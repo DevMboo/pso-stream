@@ -137,6 +137,7 @@ export class StreamRegistry {
     if (s.state !== "WAITING_CAPTURE" && s.state !== "RECONNECTING") throw new StreamError("invalid-state");
     this.#disarm(id);
     this.#to(s, "LIVE");
+    log("info", "stream live", { streamId: id, width: media.width, height: media.height, fps: media.fps, audio: media.audio, surface: media.surface, profile: s.profile });
     return s;
   }
 
@@ -144,6 +145,7 @@ export class StreamRegistry {
     const s = this.#require(id);
     if (patch.profile && isQualityProfileId(patch.profile)) s.profile = patch.profile;
     if (s.media) {
+      if (patch.audio !== undefined && patch.audio !== s.media.audio) log("info", "stream audio changed", { streamId: id, audio: patch.audio });
       if (patch.audio !== undefined) s.media.audio = patch.audio;
       if (patch.width !== undefined) s.media.width = patch.width;
       if (patch.height !== undefined) s.media.height = patch.height;
