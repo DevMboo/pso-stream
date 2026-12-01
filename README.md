@@ -1,5 +1,6 @@
 # PSO Stream
 
+[![CI](https://github.com/DevMboo/pso-stream/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/DevMboo/pso-stream/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/github/license/DevMboo/pso-stream)](LICENSE)
 [![PSO Web](https://img.shields.io/badge/PSO%20Web-0.3.0--rc.1-1d4ed8)](https://devmboo.github.io/pso-web-docs/)
 [![Node.js](https://img.shields.io/badge/node-%3E%3D24-339933?logo=nodedotjs&logoColor=white)](https://nodejs.org/)

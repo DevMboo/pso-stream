@@ -1,0 +1,60 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  orchestrator:
+    name: Orchestrator (typecheck + unit + integration)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: orchestrators/stream-gateway
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: orchestrators/stream-gateway/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm audit --omit=dev --audit-level=high
+
+  fei:
+    name: FEI (typecheck + tests)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: frontends/fei-stream
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontends/fei-stream/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm audit --audit-level=high
+
+  docker:
+    name: Docker images (production build)
+    runs-on: ubuntu-24.04
+    needs: [orchestrator, fei]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t pso-stream-gateway:ci orchestrators/stream-gateway
+      - run: docker build -t pso-stream-web:ci frontends/fei-stream
